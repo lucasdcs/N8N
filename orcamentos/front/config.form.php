@@ -18,6 +18,9 @@ if (isset($_POST['update'])) {
     if ($gravar !== []) {
         \Config::setConfigurationValues(Config::CONTEXTO, $gravar);
     }
+    if (isset($gravar['planilha_minutos'])) {
+        \GlpiPlugin\Orcamentos\Produto::registrarCron((int) $gravar['planilha_minutos']);
+    }
     foreach ($erros as $erro) {
         Session::addMessageAfterRedirect(htmlescape($erro), false, ERROR);
     }

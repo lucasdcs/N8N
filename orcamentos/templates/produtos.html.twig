@@ -1,0 +1,155 @@
+{#
+ # Plugin Orçamentos para GLPI — catálogo de produtos
+ # @author SCDell
+ #}
+{% macro preco(p) %}
+    {%- if p.tipo == 'numero' -%}
+        <span class="text-nowrap">{{ p.texto }}</span>
+    {%- elseif p.tipo == 'texto' -%}
+        <span class="text-muted fst-italic">{{ p.texto }}</span>
+    {%- else -%}
+        <span class="text-muted">—</span>
+    {%- endif -%}
+{% endmacro %}
+{% import _self as m %}
+
+<div class="card mb-3" id="orcamentos-catalogo-status">
+    <div class="card-header">
+        <h3 class="card-title"><i class="ti ti-packages me-2"></i>{{ __('Catálogo de produtos', 'orcamentos') }}</h3>
+    </div>
+    <div class="card-body">
+        {% if not configurado %}
+            <div class="alert alert-warning mb-3">
+                {{ __('O link do script da planilha ainda não foi configurado.', 'orcamentos') }}
+                {% if pode_config %}
+                    <a href="{{ path('/plugins/orcamentos/front/config.form.php') }}">{{ __('Abrir a configuração', 'orcamentos') }}</a>
+                {% endif %}
+            </div>
+        {% endif %}
+
+        <div class="row g-3 align-items-center">
+            <div class="col">
+                {% if ultimo is null %}
+                    <span class="text-muted">{{ __('O catálogo ainda não foi atualizado nenhuma vez.', 'orcamentos') }}</span>
+                {% else %}
+                    <div>
+                        <strong>{{ __('Última atualização:', 'orcamentos') }}</strong>
+                        {{ ultimo.quando|date('d/m/Y H:i') }}
+                        {% if ultimo.ok %}
+                            <span class="badge bg-green-lt ms-1" data-orc-ultimo="ok">{{ __('OK', 'orcamentos') }}</span>
+                        {% else %}
+                            <span class="badge bg-red-lt ms-1" data-orc-ultimo="erro">{{ __('Erro', 'orcamentos') }}</span>
+                        {% endif %}
+                    </div>
+                    {% if ultimo.ok %}
+                        <div class="text-muted">{{ resumo }}</div>
+                    {% else %}
+                        <div class="text-danger">{{ ultimo.erro }}</div>
+                    {% endif %}
+                    {% if ultimo.avisos is defined and ultimo.avisos|length > 0 %}
+                        <details class="mt-1">
+                            <summary class="text-warning">{{ __('Avisos (%d)', 'orcamentos')|format(ultimo.avisos|length) }}</summary>
+                            <ul class="mb-0">
+                                {% for aviso in ultimo.avisos %}<li>{{ aviso }}</li>{% endfor %}
+                            </ul>
+                        </details>
+                    {% endif %}
+                {% endif %}
+                <div class="text-muted small mt-1">
+                    {% if cron_ativo %}
+                        {{ __('Atualização automática a cada %d minutos.', 'orcamentos')|format(minutos) }}
+                    {% else %}
+                        {{ __('A atualização automática está desligada.', 'orcamentos') }}
+                    {% endif %}
+                    {% if pode_config and cron_id > 0 %}
+                        <a href="{{ path('/front/crontask.form.php') }}?id={{ cron_id }}">{{ __('Ver a ação automática', 'orcamentos') }}</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% if pode_atualizar and configurado %}
+                <div class="col-auto">
+                    <form method="post" action="{{ path('/plugins/orcamentos/front/produto.php') }}" data-submit-once>
+                        <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}" />
+                        <button type="submit" name="sincronizar" value="1" class="btn btn-primary">
+                            <i class="ti ti-refresh me-1"></i>{{ __('Atualizar agora', 'orcamentos') }}
+                        </button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+        <input type="search" class="form-control" style="max-width: 22rem" id="orcamentos-filtro"
+               placeholder="{{ __('Filtrar por código, nome ou categoria', 'orcamentos') }}" autocomplete="off" />
+        <span class="text-muted ms-auto" id="orcamentos-contagem">{{ __('%d produtos', 'orcamentos')|format(produtos|length) }}</span>
+        {% if inativos %}
+            <a class="btn btn-sm btn-ghost-secondary" href="{{ path('/plugins/orcamentos/front/produto.php') }}">{{ __('Esconder os desativados', 'orcamentos') }}</a>
+        {% else %}
+            <a class="btn btn-sm btn-ghost-secondary" href="{{ path('/plugins/orcamentos/front/produto.php') }}?inativos=1">{{ __('Mostrar também os desativados', 'orcamentos') }}</a>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table table-hover" id="orcamentos-produtos">
+            <thead>
+                <tr>
+                    <th style="width: 72px">{{ __('Foto', 'orcamentos') }}</th>
+                    <th>{{ __('Código', 'orcamentos') }}</th>
+                    <th>{{ __('Produto', 'orcamentos') }}</th>
+                    <th>{{ __('Categoria', 'orcamentos') }}</th>
+                    <th class="text-end">{{ __('Sem plano', 'orcamentos') }}</th>
+                    <th class="text-end">{{ __('Com plano', 'orcamentos') }}</th>
+                    <th class="text-end">{{ __('Parcelado 6x', 'orcamentos') }}</th>
+                    <th class="text-end">{{ __('Locação + plano (mês)', 'orcamentos') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in produtos %}
+                    <tr data-busca="{{ (p.codigo ~ ' ' ~ p.name ~ ' ' ~ p.categoria ~ ' ' ~ p.tipo)|lower }}" class="{{ p.is_active ? '' : 'opacity-50' }}">
+                        <td>
+                            {% if p.foto_url %}
+                                <img src="{{ path(p.foto_url) }}" alt="" loading="lazy"
+                                     style="width: 56px; height: 56px; object-fit: contain" class="rounded border bg-white" />
+                            {% else %}
+                                <span class="avatar avatar-md"><i class="ti ti-photo-off"></i></span>
+                            {% endif %}
+                        </td>
+                        <td class="text-nowrap">{{ p.codigo }}</td>
+                        <td>
+                            <div class="fw-bold">{{ p.name }}{% if not p.is_active %} <span class="badge bg-secondary-lt">{{ __('desativado', 'orcamentos') }}</span>{% endif %}</div>
+                            {% if p.descricao %}<div class="text-muted small text-wrap" style="max-width: 40rem">{{ p.descricao }}</div>{% endif %}
+                        </td>
+                        <td>{{ p.categoria }}{% if p.tipo %}<div class="text-muted small">{{ p.tipo }}</div>{% endif %}</td>
+                        <td class="text-end">{{ m.preco(p.precos_tela.semPlano) }}</td>
+                        <td class="text-end">{{ m.preco(p.precos_tela.comPlano) }}</td>
+                        <td class="text-end">{{ m.preco(p.precos_tela.parcelado) }}</td>
+                        <td class="text-end">{{ m.preco(p.precos_tela.locacao) }}</td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="8" class="text-center text-muted py-4">{{ __('Nenhum produto no catálogo.', 'orcamentos') }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+(() => {
+    const filtro = document.getElementById('orcamentos-filtro');
+    const linhas = [...document.querySelectorAll('#orcamentos-produtos tbody tr[data-busca]')];
+    const contagem = document.getElementById('orcamentos-contagem');
+    const sem = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    filtro?.addEventListener('input', () => {
+        const termo = sem(filtro.value.trim());
+        let visiveis = 0;
+        linhas.forEach((tr) => {
+            const ok = !termo || sem(tr.dataset.busca).includes(termo);
+            tr.classList.toggle('d-none', !ok);
+            if (ok) visiveis++;
+        });
+        contagem.textContent = visiveis + ' {{ __('produtos', 'orcamentos')|e('js') }}';
+    });
+})();
+</script>

@@ -13,9 +13,10 @@
 use Glpi\Plugin\Hooks;
 use GlpiPlugin\Orcamentos\Config;
 use GlpiPlugin\Orcamentos\Orcamento;
+use GlpiPlugin\Orcamentos\Produto;
 use GlpiPlugin\Orcamentos\ProfileRights;
 
-define('PLUGIN_ORCAMENTOS_VERSION', '0.1.1');
+define('PLUGIN_ORCAMENTOS_VERSION', '0.2.0');
 // Versão mínima do GLPI (inclusiva) e máxima (exclusiva)
 define('PLUGIN_ORCAMENTOS_MIN_GLPI', '11.0.0');
 define('PLUGIN_ORCAMENTOS_MAX_GLPI', '11.0.99');
@@ -36,11 +37,11 @@ function plugin_init_orcamentos(): void
     // Aba "Orçamentos comerciais" na tela de cada perfil, para liberar os direitos
     Plugin::registerClass(ProfileRights::class, ['addtabon' => [\Profile::class]]);
 
-    // Menu Gestão > Orçamentos comerciais. O nome não pode ser só "Orçamentos":
+    // Menu Gestão > Orçamentos comerciais e Gestão > Catálogo de produtos. O nome não pode ser só "Orçamentos":
     // o GLPI já tem Gestão > Orçamentos (verbas). Só aparece para quem tem o direito de ver.
     // (só aparece para quem tem o direito de ver)
     if (Orcamento::canView()) {
-        $PLUGIN_HOOKS[Hooks::MENU_TOADD]['orcamentos'] = ['management' => Orcamento::class];
+        $PLUGIN_HOOKS[Hooks::MENU_TOADD]['orcamentos'] = ['management' => [Orcamento::class, Produto::class]];
     }
 
     // Página de configuração (botão de engrenagem em Configurar > Plugins)

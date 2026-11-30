@@ -9,6 +9,7 @@
 
 use GlpiPlugin\Orcamentos\Config;
 use GlpiPlugin\Orcamentos\Orcamento;
+use GlpiPlugin\Orcamentos\Produto;
 
 /**
  * Cria as tabelas, a configuração padrão e o direito do plugin.
@@ -143,6 +144,10 @@ function plugin_orcamentos_install(): bool
     // Perfis que já têm o direito (reinstalação) não são alterados.
     $migration->addRight(Orcamento::$rightname, ALLSTANDARDRIGHT, ['config' => UPDATE]);
 
+    // Ação automática que atualiza o catálogo (intervalo da configuração).
+    // Na atualização, mantém o intervalo e o estado que já estiverem gravados.
+    Produto::registrarCron((int) (\Config::getConfigurationValue(Config::CONTEXTO, 'planilha_minutos') ?: 30));
+
     // Colunas que a lista mostra por padrão (cada usuário pode mudar depois)
     $existe = countElementsInTable('glpi_displaypreferences', [
         'itemtype' => Orcamento::class,
@@ -166,7 +171,7 @@ function plugin_orcamentos_install(): bool
 }
 
 /**
- * Remove tudo o que o plugin criou. ATENÇÃO: apaga os orçamentos.
+ * Remove tudo o que o plugin criou. ATENÇÃO: apaga os orçamentos e o catálogo.
  */
 function plugin_orcamentos_uninstall(): bool
 {
@@ -191,6 +196,21 @@ function plugin_orcamentos_uninstall(): bool
     }
 
     ProfileRight::deleteProfileRights([Orcamento::$rightname]);
+
+    CronTask::unregister('orcamentos');
+
+    // Fotos do catálogo e arquivos de trabalho
+    $pasta = GLPI_PLUGIN_DOC_DIR . '/orcamentos';
+    if (is_dir($pasta)) {
+        $itens = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($pasta, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($itens as $item) {
+            $item->isDir() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
+        }
+        @rmdir($pasta);
+    }
 
     foreach (['DisplayPreference', 'SavedSearch'] as $itemtype) {
         (new $itemtype())->deleteByCriteria(['itemtype' => Orcamento::class]);
