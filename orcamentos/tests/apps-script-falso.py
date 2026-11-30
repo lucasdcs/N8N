@@ -56,4 +56,9 @@ class H(BaseHTTPRequestHandler):
             return self.env(200,open(f,'rb').read(),'application/octet-stream')
         if u.path=='/texto': return self.env(200,'isto nao e imagem','text/plain')
         self.env(404,'?','text/plain')
-ThreadingHTTPServer(('127.0.0.1',8099),H).serve_forever()
+def iniciar(porta=8099):
+    srv = ThreadingHTTPServer(('127.0.0.1', porta), H)
+    return srv
+
+if __name__ == '__main__':
+    iniciar().serve_forever()

@@ -16,7 +16,7 @@ use GlpiPlugin\Orcamentos\Orcamento;
 use GlpiPlugin\Orcamentos\Produto;
 use GlpiPlugin\Orcamentos\ProfileRights;
 
-define('PLUGIN_ORCAMENTOS_VERSION', '0.2.0');
+define('PLUGIN_ORCAMENTOS_VERSION', '0.3.0');
 // Versão mínima do GLPI (inclusiva) e máxima (exclusiva)
 define('PLUGIN_ORCAMENTOS_MIN_GLPI', '11.0.0');
 define('PLUGIN_ORCAMENTOS_MAX_GLPI', '11.0.99');

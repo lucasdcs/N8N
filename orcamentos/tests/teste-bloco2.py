@@ -6,8 +6,25 @@ Uso SÓ no ambiente de validação, com o Apps Script falso rodando
   GLPI_URL=http://127.0.0.1:8088 GLPI_DIR=/caminho/glpi python3 tests/teste-bloco2.py
 Autor: SCDell
 """
-import os, re, json, subprocess, requests
+import os, re, json, subprocess, threading, importlib.util, requests
 from bs4 import BeautifulSoup
+
+# Sobe o Apps Script falso numa thread se ele ainda não estiver no ar.
+def _garantir_falso():
+    try:
+        requests.get('http://127.0.0.1:8099/contagem', timeout=1)
+        return
+    except Exception:
+        pass
+    os.environ.setdefault('CATALOGO', os.path.join(os.path.dirname(__file__), 'catalogo-teste.json'))
+    os.environ.setdefault('FOTOS', os.path.join(os.path.dirname(__file__), 'fotos-teste'))
+    if not os.path.isfile(os.environ['CATALOGO']):
+        raise SystemExit('Defina CATALOGO e FOTOS (o catálogo real não vai para o repositório).')
+    spec = importlib.util.spec_from_file_location('falso', os.path.join(os.path.dirname(__file__), 'apps-script-falso.py'))
+    falso = importlib.util.module_from_spec(spec); spec.loader.exec_module(falso)
+    srv = falso.iniciar()
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+_garantir_falso()
 
 B = os.environ.get('GLPI_URL', 'http://127.0.0.1:8088').rstrip('/')
 GLPI = os.environ.get('GLPI_DIR', '/home/claude/glpi')
