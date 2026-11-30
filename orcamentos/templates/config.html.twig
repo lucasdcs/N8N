@@ -1,0 +1,74 @@
+{#
+ # Plugin Orçamentos para GLPI — tela de configuração
+ # @author SCDell
+ #}
+{% import 'components/form/fields_macros.html.twig' as fields %}
+
+{% set ro = not pode_editar %}
+
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">
+            <i class="ti ti-file-dollar me-2"></i>{{ __('Configuração de orçamentos comerciais', 'orcamentos') }}
+        </h3>
+    </div>
+
+    <form method="post" action="{{ path(acao) }}" data-submit-once>
+        <div class="card-body row">
+
+            {{ fields.largeTitle(__('Empresa (cabeçalho da proposta)', 'orcamentos'), 'ti ti-building', true) }}
+            {{ fields.textField('empresa_nome', valores.empresa_nome, __('Nome', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('empresa_cnpj', valores.empresa_cnpj, __('CNPJ', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('empresa_telefone', valores.empresa_telefone, __('Telefone', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('empresa_email', valores.empresa_email, __('E-mail', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('empresa_site', valores.empresa_site, __('Site', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('empresa_endereco', valores.empresa_endereco, __('Endereço', 'orcamentos'), {readonly: ro}) }}
+
+            {{ fields.largeTitle(__('Cores da proposta', 'orcamentos'), 'ti ti-palette') }}
+            {{ fields.colorField('cor_principal', valores.cor_principal, __('Principal', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.colorField('cor_destaque', valores.cor_destaque, __('Destaque', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.colorField('cor_fundo', valores.cor_fundo, __('Fundo', 'orcamentos'), {readonly: ro}) }}
+
+            {{ fields.largeTitle(__('Condições padrão', 'orcamentos'), 'ti ti-list-check') }}
+            {{ fields.numberField('validade_dias', valores.validade_dias, __('Validade (dias)', 'orcamentos'), {min: 1, max: 365, readonly: ro}) }}
+            {{ fields.textField('pagamento', valores.pagamento, __('Pagamento', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('prazo_entrega', valores.prazo_entrega, __('Prazo de entrega', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textareaField('observacoes', valores.observacoes, __('Observações', 'orcamentos'), {readonly: ro, full_width: true}) }}
+
+            {{ fields.largeTitle(__('Planilha de produtos (Google Apps Script)', 'orcamentos'), 'ti ti-table') }}
+            <div class="col-12 mb-3">
+                <div class="alert alert-info mb-0">
+                    {{ __('O link e a senha são os mesmos que o sistema antigo usa para ler a planilha. A senha é a constante SENHA no topo do script (Extensões > Apps Script, arquivo Codigo.gs) e também está em /opt/orcamentos/config.json, campo planilha > senha. Se trocar a senha no script, publique uma nova versão (Implantar > Gerenciar implantações > editar > Nova versão: o link continua o mesmo) e grave a nova aqui e no config.json antigo.', 'orcamentos') }}
+                </div>
+            </div>
+            {{ fields.textField('planilha_url', valores.planilha_url, __('Link do script publicado', 'orcamentos'), {
+                readonly: ro,
+                full_width: true,
+                helper: __('É o endereço do Apps Script da planilha de produtos, terminado em /exec. Onde achar: no servidor antigo, em /opt/orcamentos/config.json (campo planilha > urlDoScript); ou na planilha, em Extensões > Apps Script > Implantar > Gerenciar implantações > App da Web > URL.', 'orcamentos'),
+            }) }}
+            {{ fields.passwordField(chave_senha, '', __('Senha do script', 'orcamentos'), {
+                readonly: ro,
+                helper: tem_senha
+                    ? __('Já existe uma senha gravada. Deixe em branco para manter a atual.', 'orcamentos')
+                    : __('Nenhuma senha gravada ainda. É a constante SENHA do Codigo.gs.', 'orcamentos'),
+            }) }}
+            {% if tem_senha and pode_editar %}
+                {{ fields.checkboxField('_apagar_senha', 0, __('Apagar a senha gravada', 'orcamentos')) }}
+            {% endif %}
+            {{ fields.numberField('planilha_minutos', valores.planilha_minutos, __('Atualizar o catálogo a cada (minutos)', 'orcamentos'), {min: 5, max: 1440, readonly: ro}) }}
+
+            {{ fields.largeTitle(__('E-mail', 'orcamentos'), 'ti ti-mail') }}
+            {{ fields.textField('email_remetente', valores.email_remetente, __('Nome do remetente', 'orcamentos'), {readonly: ro}) }}
+            {{ fields.textField('email_copia', valores.email_copia, __('Cópia de todo orçamento para', 'orcamentos'), {readonly: ro}) }}
+        </div>
+
+        {% if pode_editar %}
+            <div class="card-footer text-center">
+                <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}" />
+                <button type="submit" name="update" value="1" class="btn btn-primary">
+                    <i class="ti ti-device-floppy me-1"></i>{{ _x('button', 'Save') }}
+                </button>
+            </div>
+        {% endif %}
+    </form>
+</div>

@@ -10,10 +10,11 @@ Repositório da verdade das automações sobre a API do IXC em 5 bases (Resolutt
 | `n8n/ativar-contrato/` | Fonte do workflow **Ativar contrato RESOLUTTO (espelho)**: ativação nas bases de origem → ativa o pré-contrato na RESOLUTTO ([detalhes](n8n/ativar-contrato/README.md)) | tags `ativar-contrato-vX.Y.Z` |
 | `painelbot/` | Plugin **Painel do Bot** para GLPI 11 (SCDell, GPLv3+): gerencia o bot do `whatsapp-ixc` — escala, contatos, mensagens e perguntas ([detalhes](painelbot/README.md)) | tags `painelbot-vX.Y.Z` |
 | `whatsapp-ixc/` | Notificações de chamados IXC no WhatsApp (WAHA) — no particular do técnico desde a 0.6.0: 4 workflows + schema `ixc` no PostgreSQL ([detalhes](whatsapp-ixc/README.md)) | tags `whatsapp-ixc-vX.Y.Z` |
+| `orcamentos/` | Plugin **Orçamentos comerciais** para GLPI 11 (SCDell, GPLv3+): propostas comerciais com os produtos da planilha Google, PDF e e-mail, com login e perfis do GLPI; substitui o sistema Node de `/opt/orcamentos` ([detalhes](orcamentos/README.md)) | tags `orcamentos-vX.Y.Z` |
 
 ## Versões
 
-Cada versão é publicada como **tag anotada** (`<componente>-vX.Y.Z`) no commit dela, sem Release no GitHub: o código da versão é o da tag.
+Cada versão é publicada como **tag anotada** (`<componente>-vX.Y.Z`) no commit dela **e como Release no GitHub** apontando para essa tag: o código da versão é o da tag.
 
 ## Plugin: instalar / atualizar
 
