@@ -113,6 +113,28 @@ final class Config extends CommonDBTM
         return Direito::pode(Direito::OS, UPDATE);
     }
 
+    /**
+     * 0.17.0 — a requisição traz o token do n8n? (Authorization: Bearer … ou X-Painel-Token; mesma regra do ingest.php)
+     */
+    public static function tokenDoN8nValido(): bool
+    {
+        $esperado = (string) self::get('ingest_token');
+        $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+        if ($auth === '' && function_exists('getallheaders')) {
+            foreach ((array) getallheaders() as $k => $v) {
+                if (strcasecmp((string) $k, 'Authorization') === 0) {
+                    $auth = (string) $v;
+                    break;
+                }
+            }
+        }
+        $recebido = stripos($auth, 'Bearer ') === 0 ? trim(substr($auth, 7)) : '';
+        if ($recebido === '') {
+            $recebido = trim((string) ($_SERVER['HTTP_X_PAINEL_TOKEN'] ?? ''));
+        }
+        return strlen($esperado) >= 20 && $recebido !== '' && hash_equals($esperado, $recebido);
+    }
+
     /** URL que o n8n deve chamar (absoluta, a partir da URL configurada no GLPI). */
     public static function urlIngest(): string
     {
@@ -170,6 +192,8 @@ final class Config extends CommonDBTM
             'respostas'  => Botao::respostas(),
             'chamados'   => Botao::chamados(),           // 0.14.0: [baseId][chave] => {resposta, assunto} da O.S. nova
             'assuntos_base' => self::assuntosPorBase($bases),
+            'aud_matriz' => AuditoriaAssunto::matriz($DB),   // 0.17.0: assuntos da Auditoria por base
+            'aud_pronto' => AuditoriaAssunto::existe($DB),
             'tipos'      => Botao::TIPOS,
             'icones'     => Botao::grade(),
             'proximo_botao' => Botao::proximoNumero(),
@@ -242,6 +266,11 @@ final class Config extends CommonDBTM
             Session::addMessageAfterRedirect('Token novo gerado. Atualize o PAINEL_TOKEN nos coletores do n8n.', false, WARNING);
         }
         GlpiConfig::setConfigurationValues(self::CONTEXTO, $valores);
+
+        // assuntos da Auditoria por base (0.17.0)
+        foreach (AuditoriaAssunto::salvar($DB, $post) as $m) {
+            Session::addMessageAfterRedirect($m, false, WARNING);
+        }
 
         // botões da Auditoria (0.10.0): adicionar, editar, apagar; os novos ganham coluna de resposta já vinculada
         $bt = isset($post['botao'])

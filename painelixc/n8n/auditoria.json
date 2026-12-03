@@ -36,16 +36,69 @@
   },
   {
    "parameters": {
-    "jsCode": "// ====== CONFIGURAÇÃO DA AUDITORIA (edite só este bloco) ======\nconst PAINEL_URL   = '__PAINEL_URL__';     // ingest do plugin GLPI (o mesmo do coletor de O.S.)\nconst PAINEL_TOKEN = '__PAINEL_TOKEN__';\nconst MSGS_TICKET_MAX = 60;                // últimas N mensagens do atendimento guardadas por auditoria\n// auditoria = assunto(s) da O.S. de Auditoria; ativacao = assunto(s) da O.S. de origem (mesmo atendimento)\nconst BASES = [                            // credencial de cada base fica nos nós \"<etapa> <base>\"\n  { codigo: 'resolutto', nome: 'Resolutto', url: '__URL_RESOLUTTO__', auditoria: [2],  ativacao: [41] },\n  { codigo: '4btelecom', nome: '4BTELECOM', url: '__URL_4BTELECOM__', auditoria: [95], ativacao: [16] },\n  { codigo: 'ponto',     nome: 'PONTO',     url: '__URL_PONTO__',     auditoria: [54], ativacao: [4]  },\n  { codigo: 'cacta',     nome: 'CACTA',     url: '__URL_CACTA__',     auditoria: [12], ativacao: [43] },\n  { codigo: 'buzz',      nome: 'BUZZ',      url: '__URL_BUZZ__',      auditoria: [2],  ativacao: [45] },\n];\n// ============================================================\nreturn [{ json: { PAINEL_URL, PAINEL_TOKEN, MSGS_TICKET_MAX,\n  BASES: BASES.map(b => ({ ...b, url: String(b.url || '').trim().replace(/\\/+$/, ''),\n    auditoria: (b.auditoria || []).map(Number).filter(n => n > 0), ativacao: (b.ativacao || []).map(Number).filter(n => n > 0) })) } }];"
+    "jsCode": "// ====== PARÂMETROS FIXOS DA AUDITORIA ======\n// 0.17.0: os assuntos (auditoria / ativacao) agora vêm do PAINEL (Configuração > Painel IXC > Assuntos da Auditoria),\n// lidos no nó \"Assuntos do painel\" e aplicados no nó \"Config\". Os ids abaixo são só o PADRÃO DE EMERGÊNCIA:\n// valem se o painel não responder (o aviso aparece nos avisos da base).\nconst PAINEL_URL   = '__PAINEL_URL__';     // ingest do plugin GLPI (o mesmo do coletor de O.S.)\nconst PAINEL_TOKEN = '__PAINEL_TOKEN__';\nconst MSGS_TICKET_MAX = 60;                // últimas N mensagens do atendimento guardadas por auditoria\n// auditoria = assunto(s) da O.S. de Auditoria; ativacao = assunto(s) da O.S. de Ativação de origem (aqui só Link Normal; Evento, Golden Jumper e Link + T.I vêm do painel)\nconst BASES = [                            // credencial de cada base fica nos nós \"<etapa> <base>\"\n  { codigo: 'resolutto', nome: 'Resolutto', url: '__URL_RESOLUTTO__', auditoria: [2],  ativacao: [41] },\n  { codigo: '4btelecom', nome: '4BTELECOM', url: '__URL_4BTELECOM__', auditoria: [95], ativacao: [16] },\n  { codigo: 'ponto',     nome: 'PONTO',     url: '__URL_PONTO__',     auditoria: [54], ativacao: [4]  },\n  { codigo: 'cacta',     nome: 'CACTA',     url: '__URL_CACTA__',     auditoria: [12], ativacao: [43] },\n  { codigo: 'buzz',      nome: 'BUZZ',      url: '__URL_BUZZ__',      auditoria: [2],  ativacao: [45] },\n];\n// ============================================================\nreturn [{ json: { PAINEL_URL, PAINEL_TOKEN, MSGS_TICKET_MAX,\n  BASES: BASES.map(b => ({ ...b, url: String(b.url || '').trim().replace(/\\/+$/, ''),\n    auditoria: (b.auditoria || []).map(Number).filter(n => n > 0), ativacao: (b.ativacao || []).map(Number).filter(n => n > 0) })) } }];"
    },
-   "id": "33874cd4-097b-58c7-b2b9-0b9e8b731b4b",
+   "id": "4918ddb1-6cb8-5f31-b2ad-7c552c302bcb",
+   "name": "Parâmetros",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    120,
+    300
+   ]
+  },
+  {
+   "id": "506d6a9b-074d-5f66-b0b8-5a68a8d9f047",
+   "name": "Assuntos do painel",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    240,
+    300
+   ],
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput",
+   "retryOnFail": true,
+   "maxTries": 2,
+   "waitBetweenTries": 3000,
+   "parameters": {
+    "method": "GET",
+    "url": "={{ $json.PAINEL_URL.replace(/ingest\\.php.*$/, 'auditoria_assuntos.php') }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "Authorization",
+       "value": "=Bearer {{ $json.PAINEL_TOKEN }}"
+      },
+      {
+       "name": "X-Painel-Token",
+       "value": "={{ $json.PAINEL_TOKEN }}"
+      }
+     ]
+    },
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "json"
+      }
+     },
+     "timeout": 30000
+    }
+   }
+  },
+  {
+   "id": "61001f14-dc9f-55b0-9f02-ed06a433b077",
    "name": "Config",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
    "position": [
-    240,
+    360,
     300
-   ]
+   ],
+   "parameters": {
+    "jsCode": "// Junta os parâmetros fixos com os assuntos que o painel mandou (Configuração > Painel IXC > Assuntos da Auditoria).\n// Se o painel não responder (ou uma base não vier), usa o padrão do nó \"Parâmetros\" e avisa nos avisos da base.\nconst base = $('Parâmetros').first().json;\nconst r = $input.first().json || {};\nconst ids = (l) => [...new Set((Array.isArray(l) ? l : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];\nconst painel = (r.ok === true && r.bases && typeof r.bases === 'object') ? r.bases : null;\nconst avisos = [];\nif (!painel) {\n  const motivo = r.error ? (typeof r.error === 'string' ? r.error : (r.error.message || r.error.description || JSON.stringify(r.error))) : (r.erro || 'resposta inválida');\n  avisos.push('assuntos: o painel não respondeu (' + String(motivo).slice(0, 160) + '); usando o padrão do workflow (só Link Normal)');\n}\nconst BASES = base.BASES.map(b => {\n  if (!painel) return { ...b, fonte: 'padrao' };\n  const p = painel[b.codigo];\n  if (!p) { avisos.push('assuntos: o painel não trouxe a base ' + b.nome + '; usando o padrão do workflow'); return { ...b, fonte: 'padrao' }; }\n  return { ...b, auditoria: ids(p.auditoria), ativacao: ids(p.ativacao), fonte: 'painel' };\n});\nreturn [{ json: { ...base, BASES, AVISO_ASSUNTOS: avisos.join(' | ') } }];"
+   }
   },
   {
    "parameters": {
@@ -1309,7 +1362,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const falhou = (r) => {\n  if (!r) return 'sem resposta';\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + (r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n};\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\n// Monta um retrato por base para o painel. Falha em qualquer etapa = {base, tipo, erro} (o painel não encerra nada).\nconst cfg = $('Config').first().json;\nconst etapa3 = {}; for (const it of $('Buscar ativações').all()) if (it.json.chave === 'msgs_os') etapa3[it.json.base] = it.json.ctx;\nconst resp = {}; for (const it of $input.all()) (resp[it.json.base] = resp[it.json.base] || {})[it.json.chave] = it.json.resp;\nconst corta = (s, n) => String(s == null ? '' : s).slice(0, n || 4000);\nconst pega = (o, campos) => { const x = {}; for (const k of campos) if (o[k] !== undefined) x[k] = (k === 'mensagem' || k === 'mensagem_resposta' || k === 'historico') ? corta(o[k]) : o[k]; return x; };\nconst out = [];\nfor (const b of cfg.BASES) {\n  const c = etapa3[b.codigo] || { erro: 'sem etapa 3', auditorias: [] };\n  const r = resp[b.codigo] || {};\n  let erro = c.erro;\n  if (!erro) { const e = falhou(r.msgs_os); if (e) erro = 'mensagens da O.S. de Ativação: ' + e; }\n  if (!erro) { const e = falhou(r.arquivos); if (e) erro = 'anexos da O.S. de Ativação: ' + e; }\n  if (erro) { out.push({ json: { base: b.codigo, tipo: 'auditorias', erro: corta('Auditoria: ' + erro, 900) } }); continue; }\n  const msgsOs = {}, arqs = {}, hist = {};\n  for (const m of regs(r.msgs_os)) (msgsOs[m.id_chamado] = msgsOs[m.id_chamado] || []).push(pega(m, ['id', 'data', 'status', 'id_evento', 'id_tecnico', 'mensagem', 'historico']));\n  for (const f of regs(r.arquivos)) (arqs[f.id_oss_chamado] = arqs[f.id_oss_chamado] || []).push(pega(f, ['id', 'descricao', 'nome_arquivo', 'data_envio']));\n  for (const m of c.msgs_ticket) (hist[m.id_ticket] = hist[m.id_ticket] || []).push(pega(m, ['id', 'data', 'mensagem']));\n  // plano contratado = grupo (velocidade) do LOGIN do cliente — campo \"Plano\" do cadastro do login (radusuarios.id_grupo -> radgrupos).\n  // Escolha do login: o da própria O.S. (id_login); senão o do contrato da O.S.; senão os logins ativos do cliente.\n  // Sem login: cai no nome do contrato (cliente_contrato.contrato = plano de venda).\n  const eCont = falhou(r.contratos), eGrp = falhou(r.grupos);\n  const contratos = eCont ? [] : regs(r.contratos);\n  const grupos = {}; for (const g of (eGrp ? [] : regs(r.grupos))) grupos[String(g.id)] = String(g.grupo || g.descricao || g.nome || '').trim();\n  const logins = c.logins || [];\n  const num = (v) => Number(v || 0);\n  const idCont = (o) => o ? num(o.id_contrato_kit || o.id_contrato) : 0;\n  const nomeContrato = (k) => String(k.contrato || k.descricao_aux_plano_venda || 'Contrato #' + k.id).trim();\n  const nomeGrupo = (l) => grupos[String(l.id_grupo)] || (num(l.id_grupo) > 0 ? 'Plano #' + l.id_grupo : '');\n  const plano = (a, o) => {\n    const lCli = logins.filter(l => String(l.id_cliente) === String(a.id_cliente));\n    const kCli = contratos.filter(k => String(k.id_cliente) === String(a.id_cliente));\n    const idL = num(a.id_login) || num(o && o.id_login), idK = idCont(a) || idCont(o);\n    let ls = idL ? lCli.filter(l => num(l.id) === idL) : [];\n    if (!ls.length && idK) ls = lCli.filter(l => num(l.id_contrato) === idK);\n    if (!ls.length) { const at = lCli.filter(l => String(l.ativo).toUpperCase() !== 'N'); ls = at.length ? at : lCli; }\n    ls = ls.filter(l => nomeGrupo(l));\n    if (ls.length) {\n      const nomes = [...new Set(ls.map(nomeGrupo))];\n      const k = contratos.find(x => num(x.id) === num(ls[0].id_contrato));\n      return { nome: nomes.join(' | '), contrato_id: ls.length === 1 ? (num(ls[0].id_contrato) || null) : null, status: k ? String(k.status || '') : '', varios: nomes.length > 1 ? nomes.length : 0,\n        login: ls.length === 1 ? String(ls[0].login || '') : '', contrato: k ? nomeContrato(k) : '' };\n    }\n    // sem login com plano: nome do contrato\n    let k = idK ? kCli.find(x => num(x.id) === idK) : null;\n    if (!k) { const at = kCli.filter(x => String(x.status).toUpperCase() === 'A'); if (at.length === 1) k = at[0];\n      else if (at.length > 1) return { nome: at.map(nomeContrato).join(' | '), contrato_id: null, status: 'A', varios: at.length, login: '', contrato: '' }; }\n    return k ? { nome: nomeContrato(k), contrato_id: num(k.id), status: String(k.status || ''), varios: 0, login: '', contrato: '' } : null;\n  };\n  const max = Number(cfg.MSGS_TICKET_MAX) || 60;\n  const auditorias = c.auditorias.map(a => {\n    const idO = c.escolhas[a.id];\n    const o = idO ? c.origens[idO] : null;\n    const h = (hist[a.id_ticket] || []).sort((x, y) => Number(x.id) - Number(y.id)).slice(-max);\n    return { ...pega(a, ['id', 'protocolo', 'status', 'id_assunto', 'id_ticket', 'id_cliente', 'id_tecnico', 'setor', 'data_abertura', 'mensagem']),\n      origem: o ? pega(o, ['id', 'protocolo', 'status', 'id_assunto', 'id_ticket', 'id_tecnico', 'data_abertura', 'data_fechamento', 'mensagem', 'mensagem_resposta']) : null,\n      msgs_os: o ? (msgsOs[o.id] || []) : [], arquivos: o ? (arqs[o.id] || []) : [], msgs_ticket: h, plano: plano(a, o) };\n  });\n  const semOrigem = auditorias.filter(a => !a.origem).map(a => a.id);\n  out.push({ json: { base: b.codigo, tipo: 'auditorias', ixc_url: b.url, total: c.total, auditorias,\n    avisos: [c.aviso, c.eLogins ? 'logins (plano) indisponíveis: ' + c.eLogins : '', eGrp ? 'planos (radgrupos) indisponíveis: ' + eGrp : '', eCont ? 'contratos indisponíveis: ' + eCont : '', semOrigem.length ? 'sem Ativação de origem: O.S. ' + semOrigem.slice(0, 10).join(', ') : ''].filter(Boolean) } });\n}\nreturn out;"
+    "jsCode": "const falhou = (r) => {\n  if (!r) return 'sem resposta';\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + (r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n};\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\n// Monta um retrato por base para o painel. Falha em qualquer etapa = {base, tipo, erro} (o painel não encerra nada).\nconst cfg = $('Config').first().json;\nconst etapa3 = {}; for (const it of $('Buscar ativações').all()) if (it.json.chave === 'msgs_os') etapa3[it.json.base] = it.json.ctx;\nconst resp = {}; for (const it of $input.all()) (resp[it.json.base] = resp[it.json.base] || {})[it.json.chave] = it.json.resp;\nconst corta = (s, n) => String(s == null ? '' : s).slice(0, n || 4000);\nconst pega = (o, campos) => { const x = {}; for (const k of campos) if (o[k] !== undefined) x[k] = (k === 'mensagem' || k === 'mensagem_resposta' || k === 'historico') ? corta(o[k]) : o[k]; return x; };\nconst out = [];\nfor (const b of cfg.BASES) {\n  const c = etapa3[b.codigo] || { erro: 'sem etapa 3', auditorias: [] };\n  const r = resp[b.codigo] || {};\n  let erro = c.erro;\n  if (!erro) { const e = falhou(r.msgs_os); if (e) erro = 'mensagens da O.S. de Ativação: ' + e; }\n  if (!erro) { const e = falhou(r.arquivos); if (e) erro = 'anexos da O.S. de Ativação: ' + e; }\n  if (erro) { out.push({ json: { base: b.codigo, tipo: 'auditorias', erro: corta('Auditoria: ' + erro, 900) } }); continue; }\n  const msgsOs = {}, arqs = {}, hist = {};\n  for (const m of regs(r.msgs_os)) (msgsOs[m.id_chamado] = msgsOs[m.id_chamado] || []).push(pega(m, ['id', 'data', 'status', 'id_evento', 'id_tecnico', 'mensagem', 'historico']));\n  for (const f of regs(r.arquivos)) (arqs[f.id_oss_chamado] = arqs[f.id_oss_chamado] || []).push(pega(f, ['id', 'descricao', 'nome_arquivo', 'data_envio']));\n  for (const m of c.msgs_ticket) (hist[m.id_ticket] = hist[m.id_ticket] || []).push(pega(m, ['id', 'data', 'mensagem']));\n  // plano contratado = grupo (velocidade) do LOGIN do cliente — campo \"Plano\" do cadastro do login (radusuarios.id_grupo -> radgrupos).\n  // Escolha do login: o da própria O.S. (id_login); senão o do contrato da O.S.; senão os logins ativos do cliente.\n  // Sem login: cai no nome do contrato (cliente_contrato.contrato = plano de venda).\n  const eCont = falhou(r.contratos), eGrp = falhou(r.grupos);\n  const contratos = eCont ? [] : regs(r.contratos);\n  const grupos = {}; for (const g of (eGrp ? [] : regs(r.grupos))) grupos[String(g.id)] = String(g.grupo || g.descricao || g.nome || '').trim();\n  const logins = c.logins || [];\n  const num = (v) => Number(v || 0);\n  const idCont = (o) => o ? num(o.id_contrato_kit || o.id_contrato) : 0;\n  const nomeContrato = (k) => String(k.contrato || k.descricao_aux_plano_venda || 'Contrato #' + k.id).trim();\n  const nomeGrupo = (l) => grupos[String(l.id_grupo)] || (num(l.id_grupo) > 0 ? 'Plano #' + l.id_grupo : '');\n  const plano = (a, o) => {\n    const lCli = logins.filter(l => String(l.id_cliente) === String(a.id_cliente));\n    const kCli = contratos.filter(k => String(k.id_cliente) === String(a.id_cliente));\n    const idL = num(a.id_login) || num(o && o.id_login), idK = idCont(a) || idCont(o);\n    let ls = idL ? lCli.filter(l => num(l.id) === idL) : [];\n    if (!ls.length && idK) ls = lCli.filter(l => num(l.id_contrato) === idK);\n    if (!ls.length) { const at = lCli.filter(l => String(l.ativo).toUpperCase() !== 'N'); ls = at.length ? at : lCli; }\n    ls = ls.filter(l => nomeGrupo(l));\n    if (ls.length) {\n      const nomes = [...new Set(ls.map(nomeGrupo))];\n      const k = contratos.find(x => num(x.id) === num(ls[0].id_contrato));\n      return { nome: nomes.join(' | '), contrato_id: ls.length === 1 ? (num(ls[0].id_contrato) || null) : null, status: k ? String(k.status || '') : '', varios: nomes.length > 1 ? nomes.length : 0,\n        login: ls.length === 1 ? String(ls[0].login || '') : '', contrato: k ? nomeContrato(k) : '' };\n    }\n    // sem login com plano: nome do contrato\n    let k = idK ? kCli.find(x => num(x.id) === idK) : null;\n    if (!k) { const at = kCli.filter(x => String(x.status).toUpperCase() === 'A'); if (at.length === 1) k = at[0];\n      else if (at.length > 1) return { nome: at.map(nomeContrato).join(' | '), contrato_id: null, status: 'A', varios: at.length, login: '', contrato: '' }; }\n    return k ? { nome: nomeContrato(k), contrato_id: num(k.id), status: String(k.status || ''), varios: 0, login: '', contrato: '' } : null;\n  };\n  const max = Number(cfg.MSGS_TICKET_MAX) || 60;\n  const auditorias = c.auditorias.map(a => {\n    const idO = c.escolhas[a.id];\n    const o = idO ? c.origens[idO] : null;\n    const h = (hist[a.id_ticket] || []).sort((x, y) => Number(x.id) - Number(y.id)).slice(-max);\n    return { ...pega(a, ['id', 'protocolo', 'status', 'id_assunto', 'id_ticket', 'id_cliente', 'id_tecnico', 'setor', 'data_abertura', 'mensagem']),\n      origem: o ? pega(o, ['id', 'protocolo', 'status', 'id_assunto', 'id_ticket', 'id_tecnico', 'data_abertura', 'data_fechamento', 'mensagem', 'mensagem_resposta']) : null,\n      msgs_os: o ? (msgsOs[o.id] || []) : [], arquivos: o ? (arqs[o.id] || []) : [], msgs_ticket: h, plano: plano(a, o) };\n  });\n  const semOrigem = auditorias.filter(a => !a.origem).map(a => a.id);\n  out.push({ json: { base: b.codigo, tipo: 'auditorias', ixc_url: b.url, total: c.total, auditorias,\n    avisos: [c.aviso, c.eLogins ? 'logins (plano) indisponíveis: ' + c.eLogins : '', eGrp ? 'planos (radgrupos) indisponíveis: ' + eGrp : '', eCont ? 'contratos indisponíveis: ' + eCont : '', semOrigem.length ? 'sem Ativação de origem: O.S. ' + semOrigem.slice(0, 10).join(', ') : '', cfg.AVISO_ASSUNTOS || ''].filter(Boolean) } });\n}\nreturn out;"
    },
    "id": "3c9d9508-a4cd-5d77-9402-ca5f1e337f68",
    "name": "Montar retratos",
@@ -1370,8 +1423,8 @@
   },
   {
    "parameters": {
-    "content": "## Painel IXC — Auditoria de Ativação\nA cada 10 min, nas 5 bases (só leitura no IXC):\n1. O.S. de **Auditoria** abertas (assuntos em `Config`)\n2. **Ativação finalizada do cliente** (assunto em `ativacao`) + mensagens do atendimento\n3. **Mensagens e anexos** da O.S. de Ativação de origem + **plano** (login do cliente: radusuarios → radgrupos)\n4. Envia ao plugin GLPI (`tipo: auditorias`).\n\nAssuntos por base: nó **Config** (`auditoria` / `ativacao`).",
-    "height": 300,
+    "content": "## Painel IXC — Auditoria de Ativação\nA cada 10 min, nas 5 bases (só leitura no IXC):\n1. O.S. de **Auditoria** abertas (assuntos vindos do painel)\n2. **Ativação finalizada do cliente** (Link Normal, Evento, Golden Jumper, Link + T.I… = os assuntos de Ativação do painel) + mensagens do atendimento\n3. **Mensagens e anexos** da O.S. de Ativação de origem + **plano** (login do cliente: radusuarios → radgrupos)\n4. Envia ao plugin GLPI (`tipo: auditorias`).\n\nAssuntos por base: **painel GLPI** > Configuração > Painel IXC > *Assuntos da Auditoria* (lido no nó *Assuntos do painel*). O nó **Parâmetros** guarda só o padrão de emergência, usado se o painel não responder.",
+    "height": 340,
     "width": 420
    },
    "id": "b1074974-8994-57b8-9938-197c5440a7e1",
@@ -1389,7 +1442,7 @@
    "main": [
     [
      {
-      "node": "Config",
+      "node": "Parâmetros",
       "type": "main",
       "index": 0
      }
@@ -1400,7 +1453,7 @@
    "main": [
     [
      {
-      "node": "Config",
+      "node": "Parâmetros",
       "type": "main",
       "index": 0
      }
@@ -1793,6 +1846,39 @@
     [
      {
       "node": "Enviar ao painel",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Parâmetros": {
+   "main": [
+    [
+     {
+      "node": "Assuntos do painel",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Assuntos do painel": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Buscar auditorias",
       "type": "main",
       "index": 0
      }

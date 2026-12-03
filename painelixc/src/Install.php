@@ -345,6 +345,24 @@ final class Install
         }
         Botao::semear($DB);   // depois das bases (copia as respostas das colunas antigas resp_*)
 
+        // 0.17.0 — assuntos da Auditoria por base (Auditoria + Ativação Link Normal/Evento/Golden Jumper/Link + T.I), editáveis na Configuração
+        if (!$DB->tableExists(AuditoriaAssunto::TABELA)) {
+            $DB->doQuery("CREATE TABLE `" . AuditoriaAssunto::TABELA . "` (
+                `id` int {$sign} NOT NULL AUTO_INCREMENT,
+                `plugin_painelixc_bases_id` int {$sign} NOT NULL,
+                `papel` varchar(12) NOT NULL DEFAULT 'ativacao',
+                `chave` varchar(40) NOT NULL,
+                `rotulo` varchar(80) NOT NULL,
+                `ixc_id` int NOT NULL DEFAULT 0,
+                `ordem` int NOT NULL DEFAULT 0,
+                `date_mod` timestamp NULL DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `base_chave` (`plugin_painelixc_bases_id`, `chave`),
+                KEY `papel` (`papel`)
+            ) ENGINE=InnoDB DEFAULT CHARSET={$charset} COLLATE={$collation} ROW_FORMAT=DYNAMIC");
+        }
+        AuditoriaAssunto::semear($DB);   // só cria o que falta: ids já editados são mantidos
+
         // 0.12.0 — tema escolhido por usuário (Claro / Escuro / Automático)
         if (!$DB->tableExists('glpi_plugin_painelixc_preferencias')) {
             $DB->doQuery("CREATE TABLE `glpi_plugin_painelixc_preferencias` (
@@ -371,7 +389,7 @@ final class Install
         /** @var \DBmysql $DB */
         global $DB;
 
-        foreach (['glpi_plugin_painelixc_preferencias', 'glpi_plugin_painelixc_atendimentos', 'glpi_plugin_painelixc_botao_respostas', 'glpi_plugin_painelixc_botoes', 'glpi_plugin_painelixc_distribuicoes', 'glpi_plugin_painelixc_reauditorias', 'glpi_plugin_painelixc_auditoria_acoes', 'glpi_plugin_painelixc_auditorias', 'glpi_plugin_painelixc_dicionarios', 'glpi_plugin_painelixc_filtros', 'glpi_plugin_painelixc_chamados', 'glpi_plugin_painelixc_synclogs', 'glpi_plugin_painelixc_bases'] as $t) {
+        foreach (['glpi_plugin_painelixc_auditoria_assuntos', 'glpi_plugin_painelixc_preferencias', 'glpi_plugin_painelixc_atendimentos', 'glpi_plugin_painelixc_botao_respostas', 'glpi_plugin_painelixc_botoes', 'glpi_plugin_painelixc_distribuicoes', 'glpi_plugin_painelixc_reauditorias', 'glpi_plugin_painelixc_auditoria_acoes', 'glpi_plugin_painelixc_auditorias', 'glpi_plugin_painelixc_dicionarios', 'glpi_plugin_painelixc_filtros', 'glpi_plugin_painelixc_chamados', 'glpi_plugin_painelixc_synclogs', 'glpi_plugin_painelixc_bases'] as $t) {
             if ($DB->tableExists($t)) {
                 $DB->doQuery("DROP TABLE `$t`");
             }

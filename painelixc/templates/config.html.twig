@@ -151,6 +151,69 @@
         </div>
       </div>
 
+      <h4 class="mt-4">Assuntos da Auditoria <span class="badge bg-secondary-lt align-middle">0.17.0</span></h4>
+      {% if not aud_pronto %}
+        <div class="alert alert-warning py-2">A tabela dos assuntos ainda não existe: rode <code>plugin:install --force</code> e <code>plugin:activate</code> (README).</div>
+      {% else %}
+      <p class="text-muted small mb-2">O id de cada assunto no IXC (muda de base para base). O n8n lê esta tabela a cada rodada: <b>trocou o id no IXC, troque aqui</b>, sem mexer no workflow. As linhas <b>Auditoria</b> são os assuntos das O.S. de Auditoria que aparecem na tela (Auditoria de Ativação, de Link + T.I, de T.I…); as linhas <b>Ativação</b> são os assuntos da O.S. de Ativação de origem. Para cada auditoria, o painel procura a Ativação finalizada do cliente em <b>qualquer</b> um dos assuntos de Ativação preenchidos e mostra as mensagens e os anexos dela. Vazio ou 0 = assunto não usado nessa base.</p>
+      <div class="table-responsive">
+      <table class="table table-sm align-middle" id="pixc-aud-ass">
+        <thead><tr><th style="min-width: 240px">Assunto</th>{% for b in bases %}<th class="text-center" style="min-width: 110px">{{ b.nome }}</th>{% endfor %}<th></th></tr></thead>
+        <tbody>
+        {% for l in aud_matriz %}
+          <tr>
+            <td>
+              <div class="d-flex align-items-center gap-2">
+                <span class="badge {{ l.papel == 'auditoria' ? 'bg-azure-lt' : 'bg-secondary-lt' }}" style="min-width: 64px">{{ l.papel == 'auditoria' ? 'Auditoria' : 'Ativação' }}</span>
+                <input type="text" class="form-control form-control-sm" name="aud_rotulo[{{ l.chave }}]" value="{{ l.rotulo }}" maxlength="80" aria-label="Nome do assunto" {{ pode_editar ? '' : 'readonly' }}>
+              </div>
+            </td>
+            {% for b in bases %}
+              <td><input type="number" min="0" class="form-control form-control-sm text-center" name="aud_id[{{ l.chave }}][{{ b.id }}]" value="{{ (l.ids[b.id] ?? 0) ?: '' }}" list="pixc-ass-{{ b.id }}" placeholder="—" aria-label="{{ l.rotulo }} em {{ b.nome }}" {{ pode_editar ? '' : 'readonly' }}></td>
+            {% endfor %}
+            <td class="text-end">
+              {% if not l.fixo and pode_editar %}
+                <label class="form-check form-check-inline m-0" title="Remove este assunto de todas as bases ao salvar"><input type="checkbox" class="form-check-input" name="aud_apagar[{{ l.chave }}]" value="1"><span class="form-check-label text-danger small">apagar</span></label>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if pode_editar %}
+        <button type="button" class="btn btn-sm btn-outline-secondary pixc-aud-add" data-papel="ativacao"><i class="ti ti-plus me-1"></i> Adicionar assunto de Ativação</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary pixc-aud-add" data-papel="auditoria"><i class="ti ti-plus me-1"></i> Adicionar assunto de Auditoria</button>
+        <template id="pixc-aud-tpl">
+          <tr>
+            <td><input type="hidden" name="aud_novo[__K__][papel]" value="__P__"><input type="text" class="form-control form-control-sm" name="aud_novo[__K__][rotulo]" maxlength="80" placeholder="Nome do novo assunto" aria-label="Nome do novo assunto"></td>
+            {% for b in bases %}<td><input type="number" min="0" class="form-control form-control-sm text-center" name="aud_novo[__K__][id][{{ b.id }}]" list="pixc-ass-{{ b.id }}" placeholder="—" aria-label="Novo assunto em {{ b.nome }}"></td>{% endfor %}
+            <td class="text-end"><button type="button" class="btn btn-sm btn-link text-danger p-0 pixc-aud-rm">remover</button></td>
+          </tr>
+        </template>
+        <script>
+        (function () {
+          var tpl = document.getElementById('pixc-aud-tpl'), tb = document.querySelector('#pixc-aud-ass tbody'), n = 0;
+          if (!tpl || !tb) return;
+          document.querySelectorAll('.pixc-aud-add').forEach(function (add) {
+            add.addEventListener('click', function () {
+              n++;
+              var papel = add.getAttribute('data-papel') === 'auditoria' ? 'auditoria' : 'ativacao';
+              var tr = tpl.content.firstElementChild.cloneNode(true);
+              tr.querySelectorAll('input').forEach(function (i) { i.name = i.name.replace('__K__', 'n' + n); if (i.value === '__P__') i.value = papel; });
+              tb.appendChild(tr);
+              var f = tr.querySelector('input[type=text]'); if (f) f.focus();
+            });
+          });
+          tb.addEventListener('click', function (e) {
+            if (e.target.classList && e.target.classList.contains('pixc-aud-rm')) { var tr = e.target.closest('tr'); if (tr) tr.remove(); }
+          });
+        })();
+        </script>
+      {% endif %}
+      <div class="form-hint mt-2">Onde achar o id: no IXC da base, Suporte &gt; Assuntos (o campo ID). Digitando, a lista sugere os assuntos já coletados da base. <b>Auditoria de Link + T.I e de T.I</b> e as Ativações <b>Evento, Golden Jumper e Link + T.I</b> já estão como linhas; preencha os ids uma vez por base. Efeito na próxima rodada do n8n (até 10 min).</div>
+      {% endif %}
+
       <h4 class="mt-4">Bases</h4>
       <table class="table table-sm align-middle">
         <thead><tr><th>Código</th><th>Nome</th><th>Cor</th><th>URL do IXC (para o botão "Abrir no IXC")</th><th>Ativa</th><th title="Parâmetros gerais do IXC da base > aba Suporte > SLA apenas em dias úteis">SLA só dias úteis</th><th title="Assunto da O.S. que a reprovação abre (vazio = reabre a Ativação, como antes)">Retorno de Garantia (assunto)</th><th>Última sincronização</th></tr></thead>

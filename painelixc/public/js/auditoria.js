@@ -353,9 +353,9 @@
     var av = avisoAcao(a); if (av) c.appendChild(av);
 
     if (a._semOrigem) {
-      c.appendChild(el('div', 'pixc-base-erro aviso', 'Nenhuma O.S. de Ativação Link Normal finalizada para este cliente' +
-        (a.id_cliente ? ' (#' + a.id_cliente + ')' : '') + '. Confira no IXC se a Ativação foi feita e finalizada, ou se o assunto ' +
-        'dela está no Config do workflow "Painel IXC - Auditoria".'));
+      c.appendChild(el('div', 'pixc-base-erro aviso', 'Nenhuma O.S. de Ativação finalizada para este cliente' +
+        (a.id_cliente ? ' (#' + a.id_cliente + ')' : '') + ' nos assuntos de Ativação configurados. Confira no IXC se a Ativação foi feita e finalizada, ' +
+        'ou se o assunto dela está em Configurar > Geral > Painel IXC > Assuntos da Auditoria (id desta base).'));
     } else {
       var col = el('div', 'pixc-aud-colunas');
       var esq = el('div');

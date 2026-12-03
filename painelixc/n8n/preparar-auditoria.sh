@@ -8,8 +8,9 @@
 # (o script copia dele o endereço do ingest, as URLs do IXC e as credenciais de cada base).
 #   bash /var/www/html/glpi/plugins/painelixc/n8n/preparar-auditoria.sh             # gera e importa (inativo)
 #   bash /var/www/html/glpi/plugins/painelixc/n8n/preparar-auditoria.sh --executar  # idem + roda 1x
-# Assuntos de Auditoria/Ativação por base: nó "Config" do workflow (editar na tela do n8n).
-# Reimportar é seguro (id fixo), mas SOBRESCREVE o nó Config: se mudou assuntos na tela, refaça depois.
+# Assuntos de Auditoria/Ativação por base (0.17.0): vêm do PAINEL (GLPI > Configurar > Geral > Painel IXC > Assuntos da
+# Auditoria), lidos a cada rodada em front/auditoria_assuntos.php. O nó "Parâmetros" só guarda o padrão de emergência.
+# Reimportar é seguro (id fixo) e não perde assunto nenhum, porque eles estão no painel, não no workflow.
 # =====================================================================
 set -euo pipefail
 export PATH="$PATH:/usr/sbin:/sbin"

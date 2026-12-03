@@ -13,8 +13,8 @@ use GlpiPlugin\Painelixc\Config;
 use GlpiPlugin\Painelixc\Menu;
 use GlpiPlugin\Painelixc\Profile;
 
-define('PLUGIN_PAINELIXC_VERSION', '0.16.0');
-define('PLUGIN_PAINELIXC_ASSETS', '0.14.0.1');   // carimbo do JS/CSS (cache do navegador); muda a cada entrega de tela
+define('PLUGIN_PAINELIXC_VERSION', '0.17.0');
+define('PLUGIN_PAINELIXC_ASSETS', '0.17.0.1');   // carimbo do JS/CSS (cache do navegador); muda a cada entrega de tela
 define('PLUGIN_PAINELIXC_MIN_GLPI', '11.0.0');
 define('PLUGIN_PAINELIXC_MAX_GLPI', '11.0.99');
 define('PLUGIN_PAINELIXC_RIGHT', 'plugin_painelixc');
@@ -26,9 +26,10 @@ function plugin_init_painelixc(): void
 
     $PLUGIN_HOOKS[Hooks::CSRF_COMPLIANT]['painelixc'] = true;
 
-    // Entrada do n8n: sem sessão (stateless) e sem checagem de login — a autenticação é o token Bearer
-    SessionManager::registerPluginStatelessPath('painelixc', '#^/front/ingest\.php$#');
-    Firewall::addPluginStrategyForLegacyScripts('painelixc', '#^/front/ingest\.php$#', Firewall::STRATEGY_NO_CHECK);
+    // Entrada do n8n: sem sessão (stateless) e sem checagem de login — a autenticação é o token Bearer.
+    // 0.17.0: auditoria_assuntos.php é a leitura (GET) dos assuntos da Auditoria pelo workflow, com o mesmo token.
+    SessionManager::registerPluginStatelessPath('painelixc', '#^/front/(ingest|auditoria_assuntos)\.php$#');
+    Firewall::addPluginStrategyForLegacyScripts('painelixc', '#^/front/(ingest|auditoria_assuntos)\.php$#', Firewall::STRATEGY_NO_CHECK);
 
     Plugin::registerClass(Profile::class, ['addtabon' => ['Profile']]);
     Plugin::registerClass(Config::class, ['addtabon' => ['Config']]);
