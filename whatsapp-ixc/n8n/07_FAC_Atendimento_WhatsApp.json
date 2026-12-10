@@ -1,0 +1,558 @@
+{
+  "name": "WhatsApp - FAC atendimento no particular (WAHA)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fac-whatsapp",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "name": "Webhook FAC (conversas privadas)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "fac-whatsapp"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow: WhatsApp - FAC (atendimento no particular)\n// No: FAC: Normalizar\n// WAHA (message.any) -> item interno. So conversa PRIVADA segue; grupos, status, canais e transmissoes ficam de fora (o WF 03 cuida dos grupos).\n// Mensagem enviada por voce (fromMe) so segue se for na conversa com voce mesmo; fromMe em conversa com terceiros nunca aciona o FAC.\nconst b = $json.body || $json;\nconst ev = String(b.event || '');\nif (!/^message(\\.any)?$/.test(ev)) return [];\nconst p = b.payload || {};\nconst d = p._data || {};\nconst info = d.Info || {};\nconst me = b.me || {};\nconst fromMe = !!p.fromMe;\nconst jidFrom = String(p.from || '');\nconst jidTo = String(p.to || '');\nconst jid = fromMe ? (jidTo || jidFrom) : jidFrom;               // a conversa: o outro lado (ou voce mesmo)\nif (!jid || /@(g\\.us|broadcast|newsletter)$/.test(jid) || jid === 'status@broadcast') return [];\nconst digitos = (s) => String(s || '').replace(/@.*$/, '').replace(/\\D/g, '');\nconst ehFone = (s) => /@(c\\.us|s\\.whatsapp\\.net)$/.test(String(s || ''));\n// telefone do outro lado: o proprio jid (@c.us) ou o alternativo que o WAHA/GOWS informa quando o chat vem como @lid\nconst candidatos = fromMe ? [jidTo, jidFrom, info.RecipientAlt, info.ChatAlt] : [jidFrom, info.SenderAlt, info.ChatAlt, p.participant];\nconst achado = candidatos.find(ehFone) || '';\nconst fone = digitos(achado);\nconst meus = [digitos(me.id), digitos(me.lid)].filter(Boolean);\nconst self = fromMe && meus.length > 0 && (meus.includes(digitos(jidTo)) || (fone && meus.includes(fone)));\nif (fromMe && !self) return [];                                    // voce falando com outra pessoa: nunca\nconst texto = typeof p.body === 'string' ? p.body.trim() : '';\nif (!texto) return [];                                             // so midia / reacao / vazio\nconst pushName = info.PushName || d.notifyName || d.pushName || d.PushName || '';\nreturn [{ json: {\n  chatId: jid,                                                     // para onde responder (igual ao que o WAHA entregou)\n  fone: self ? (meus.find(x => /^\\d{10,}$/.test(x)) || fone) : fone,   // so digitos; vazio = telefone nao identificado (chat @lid sem alternativo)\n  lid: !fone && /@lid$/.test(jid),\n  fromMe, self, texto, nome: String(pushName || ''), msgId: String(p.id || ''), sessao: b.session || null,\n} }];\n"
+      },
+      "name": "FAC: Normalizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Workflow: WhatsApp - FAC (atendimento no particular)\n-- No: FAC: Carregar   (queryReplacement: $1 = telefone de quem escreveu, so digitos)\n-- Parametros, se o numero e cadastrado/liberado, quantas respostas ja recebeu na ultima hora e os itens ativos (sem o PDF).\nSELECT max(CASE WHEN p.chave = 'waha_url' THEN p.valor END)     AS waha_url,\n       max(CASE WHEN p.chave = 'waha_session' THEN p.valor END) AS waha_session,\n       coalesce(max(CASE WHEN p.chave = 'fac_modo' THEN p.valor END), 'NENHUM') AS modo,\n       coalesce(max(CASE WHEN p.chave = 'fac_max_hora' THEN p.valor END), '6')  AS max_hora,\n       (ixc.fac_chave($1) <> '' AND EXISTS (SELECT 1 FROM ixc.tecnicos t WHERE ixc.fac_chave(t.fone) = ixc.fac_chave($1))) AS eh_cadastrado,\n       (ixc.fac_chave($1) <> '' AND EXISTS (SELECT 1 FROM ixc.fac_liberados l WHERE ixc.fac_chave(l.fone) = ixc.fac_chave($1))) AS eh_liberado,\n       (SELECT count(*) FROM ixc.fac_log g WHERE g.fone = $1 AND g.status = 'enviado' AND g.ts > now() - interval '1 hour')::int AS respostas_hora,\n       (SELECT coalesce(json_agg(json_build_object('id', a.id, 'titulo', a.titulo, 'palavras', a.palavras_norm, 'texto', a.texto,\n                                                   'tem_arquivo', a.arquivo IS NOT NULL) ORDER BY a.ordem, a.id), '[]'::json)::text\n          FROM ixc.fac_artigos a WHERE a.ativo) AS artigos,\n       (SELECT count(*) FROM ixc.fac_liberados)::int AS n_liberados,\n       (SELECT coalesce(string_agg(coalesce(nullif(l.nome, ''), 'sem nome') || ' (' || l.fone || ')', E'\\n' ORDER BY l.criado_em), '')\n          FROM ixc.fac_liberados l) AS liberados\nFROM ixc.parametros p;\n",
+        "options": {
+          "queryReplacement": "={{ $json.fone }}"
+        }
+      },
+      "name": "FAC: Carregar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        520,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow: WhatsApp - FAC (atendimento no particular)\n// No: FAC: Decidir\n// Sai um unico item com \"rota\": cmd (grava e responde) | texto (so responde) | arquivo (PDF + legenda) | registrar (so anota no log) ; sem rota = nao faz nada.\nconst N = $('FAC: Normalizar').first().json;\nconst C = $json || {};\nconst PREFIXO = '🤖 FAC: ';\nconst modo = String(C.modo || 'NENHUM').toUpperCase();\nconst maxHora = parseInt(C.max_hora, 10);\nconst base = { chatId: N.chatId, fone: N.fone, waha_url: C.waha_url, waha_session: C.waha_session, pergunta: N.texto.slice(0, 200) };\nconst nada = () => [];\nconst resp = (t, extra) => [{ json: Object.assign({}, base, { rota: 'texto', texto: PREFIXO + t }, extra || {}) }];\nconst norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');\n\n// Resposta do proprio bot ou emoji/simbolo no comeco: ignora (evita laco na conversa com voce mesmo)\nif (/^[^\\p{L}\\p{N}]/u.test(N.texto)) return nada();\n\n// --- Comandos: so na conversa com voce mesmo (fromMe) ---\nconst mc = N.self ? N.texto.match(/^fac\\b[:,]?\\s*([\\s\\S]*)$/i) : null;\nif (mc) {\n  const arg = norm(mc[1]).trim();\n  const MODOS = { off: 'NENHUM', desligar: 'NENHUM', nenhum: 'NENHUM', eu: 'EU', on: 'LISTA', ligar: 'LISTA', lista: 'LISTA', todos: 'TODOS' };\n  const DESC = { NENHUM: 'desligado: ninguem recebe resposta', EU: 'so a conversa com voce mesmo', LISTA: 'tecnicos cadastrados e numeros liberados', TODOS: 'qualquer numero' };\n  const AJUDA = 'Comandos (so aqui, na conversa com voce mesmo):\\n' +\n    '• fac status\\n• fac off | fac eu | fac lista | fac todos (fac on = lista)\\n• fac liberar 41999990000 Nome\\n• fac remover 41999990000\\n• fac liberados';\n  if (arg === '' || arg === 'ajuda') return resp(AJUDA);\n  if (arg === 'status') {\n    let n = 0; try { n = JSON.parse(String(C.artigos || '[]')).length; } catch (e) { n = 0; }\n    return resp('Modo ' + modo + ' (' + DESC[modo] + '). Itens ativos: ' + n + '. Numeros liberados: ' + (C.n_liberados || 0) + '.');\n  }\n  if (arg === 'liberados') return resp(C.liberados ? 'Numeros liberados:\\n' + C.liberados : 'Nenhum numero liberado alem dos tecnicos cadastrados.');\n  if (MODOS[arg]) {\n    const v = MODOS[arg];\n    return [{ json: Object.assign({}, base, { rota: 'cmd', texto: PREFIXO + 'Modo ' + v + ' (' + DESC[v] + ').',\n      sql: \"INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('fac_modo', $1, 'FAC no WhatsApp') ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor\",\n      params: [v] }) }];\n  }\n  const ml = mc[1].trim().match(/^(liberar|remover)\\s+([+(\\d][\\d\\s().+-]{7,})\\s*(.*)$/i);\n  if (ml) {\n    let f = ml[2].replace(/\\D/g, '');\n    if (f.length === 10 || f.length === 11) f = '55' + f;\n    if (!/^55\\d{10,11}$/.test(f)) return resp('Numero invalido: ' + ml[2].trim() + '. Use DDD + numero, ex.: fac ' + ml[1].toLowerCase() + ' 41999990000');\n    if (ml[1].toLowerCase() === 'liberar') {\n      const nome = ml[3].trim().slice(0, 60);\n      return [{ json: Object.assign({}, base, { rota: 'cmd', texto: PREFIXO + 'Liberado: ' + f + (nome ? ' (' + nome + ')' : '') + '. Vale no modo LISTA.',\n        sql: \"INSERT INTO ixc.fac_liberados (fone, nome, criado_por) VALUES ($1, $2, 'celular') ON CONFLICT (fone) DO UPDATE SET nome = coalesce(nullif(EXCLUDED.nome, ''), ixc.fac_liberados.nome)\",\n        params: [f, nome] }) }];\n    }\n    return [{ json: Object.assign({}, base, { rota: 'cmd', texto: PREFIXO + 'Removido: ' + f + '.',\n      sql: 'DELETE FROM ixc.fac_liberados WHERE ixc.fac_chave(fone) = ixc.fac_chave($1)', params: [f] }) }];\n  }\n  return resp('Nao entendi. ' + AJUDA);\n}\n\n// --- Pergunta: quem pode ---\nif (modo === 'NENHUM') return nada();\nconst permitido = modo === 'TODOS' || N.self || (modo === 'LISTA' && (C.eh_cadastrado === true || C.eh_liberado === true));\nif (!N.self && !N.fone) {\n  // chat @lid sem telefone alternativo: so da para liberar quando o WAHA informar o numero; deixa rastro para diagnostico\n  return modo === 'TODOS' ? nada() : [{ json: Object.assign({}, base, { rota: 'registrar', status: 'sem telefone', motivo: 'chat sem telefone identificavel (lid)', pergunta: '' }) }];\n}\nif (!permitido) return nada();                                      // fora da lista: silencio, nada gravado\nif (!N.self && maxHora > 0 && Number(C.respostas_hora) >= maxHora) {\n  return [{ json: Object.assign({}, base, { rota: 'registrar', status: 'limite', motivo: 'limite de ' + maxHora + ' respostas/hora' }) }];\n}\nconst n = norm(N.texto);\nif (n.length > 200) return nada();\n\n// --- Casamento com os itens ---\nlet artigos = [];\ntry { artigos = JSON.parse(String(C.artigos || '[]')); } catch (e) { artigos = []; }\nconst nn = ' ' + n.replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim() + ' ';\nconst nh = ' ' + n.replace(/-/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim() + ' ';   // \"wi-fi\" vale para \"wifi\"\nconst achados = artigos.filter(a => (a.palavras || []).some(f => f && (nn.includes(' ' + f + ' ') || nh.includes(' ' + f + ' '))));\nconst menu = (lista, cab) => PREFIXO + cab + '\\n' + lista.map(a => '• ' + a.titulo + ' → ' + ((a.palavras || [])[0] || a.titulo)).join('\\n');\nif (achados.length === 1) {\n  const a = achados[0];\n  const t = /^🤖/u.test(a.texto) ? a.texto : PREFIXO + a.texto;\n  return [{ json: Object.assign({}, base, { rota: a.tem_arquivo ? 'arquivo' : 'texto', texto: t, artigo_id: a.id }) }];\n}\nif (achados.length > 1) return [{ json: Object.assign({}, base, { rota: 'texto', texto: menu(achados, 'Qual destes? Responda com o nome:') }) }];\n// nada casou: so responde com o menu se a mensagem parece pedido de manual/ajuda (senao, conversa normal: silencio)\nif (/\\b(fac|ajuda|menu|manual|manuais|passo a passo|como\\s+(fa[cz]o|faz|configur\\w*|ativ\\w*)|configurar|configuracao|ativacao|ativar)\\b/.test(n)) {\n  if (!artigos.length) return resp('Ainda nao ha manuais cadastrados.');\n  return [{ json: Object.assign({}, base, { rota: 'texto', texto: menu(artigos, 'Qual equipamento? Digite o nome:') }) }];\n}\nreturn nada();\n"
+      },
+      "name": "FAC: Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "5862dcf5-28b7-5a6f-bf28-2c02d5882c39",
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "cmd",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "cmd"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "ef6f3da1-5600-5277-8c7b-87ce72fb8176",
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "texto",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "texto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "892db623-4542-5d86-a1e3-5734bdba4063",
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "arquivo",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "arquivo"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "85ad97c4-2aee-5404-b677-61a4b3cf3275",
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "registrar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "registrar"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "FAC: Rotear",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "name": "FAC: Executar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1300,
+        80
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('FAC: Decidir').first().json.waha_url }}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $('FAC: Decidir').first().json.waha_session, chatId: $('FAC: Decidir').first().json.chatId, text: $('FAC: Decidir').first().json.texto, linkPreview: false }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "name": "FAC: Enviar Texto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wahaApiKey01",
+          "name": "WAHA API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT replace(encode(arquivo, 'base64'), E'\\n', '') AS b64, arquivo_nome AS nome, arquivo_tipo AS tipo FROM ixc.fac_artigos WHERE id = $1::int",
+        "options": {
+          "queryReplacement": "={{ $('FAC: Decidir').first().json.artigo_id }}"
+        }
+      },
+      "name": "FAC: Buscar PDF",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1300,
+        420
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow: WhatsApp - FAC (atendimento no particular)\n// No: FAC: Montar Arquivo   (entra a linha de \"FAC: Buscar PDF\": b64, nome, tipo)\nconst D = $('FAC: Decidir').first().json;\nconst r = $json || {};\nif (!r.b64) {   // item sem PDF no banco (apagado entre a consulta e o envio): segue so com o texto\n  return [{ json: { semArquivo: true, corpo: JSON.stringify({ session: D.waha_session, chatId: D.chatId, text: D.texto, linkPreview: false }), endpoint: '/api/sendText' } }];\n}\nconst nome = String(r.nome || 'manual.pdf').replace(/[^\\w .\\-]/gu, '').trim() || 'manual.pdf';\nreturn [{ json: { semArquivo: false, endpoint: '/api/sendFile', corpo: JSON.stringify({\n  session: D.waha_session, chatId: D.chatId,\n  file: { mimetype: r.tipo || 'application/pdf', filename: nome, data: r.b64 },\n  caption: D.texto,\n}) } }];\n"
+      },
+      "name": "FAC: Montar Arquivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('FAC: Decidir').first().json.waha_url + $json.endpoint }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 90000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "name": "FAC: Enviar Arquivo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wahaApiKey01",
+          "name": "WAHA API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow: WhatsApp - FAC (atendimento no particular)\n// No: FAC: Conferir Envio   (resposta do sendFile; o no HTTP continua mesmo com erro)\nconst r = $json || {};\nconst falhou = !!r.error || (Number(r.statusCode) >= 400) || (r.id === undefined && r.key === undefined && !r._data && !r.timestamp);\nconst msg = falhou ? String((r.error && (r.error.message || r.error)) || r.message || ('statusCode ' + r.statusCode) || 'sem id na resposta').slice(0, 200) : '';\nreturn [{ json: { falhou, pdf_erro: msg } }];\n"
+      },
+      "name": "FAC: Conferir Envio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6900223b-4e6b-5a56-b720-7651af956508",
+              "leftValue": "={{ $json.falhou }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "FAC: PDF falhou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Workflow: WhatsApp - FAC (atendimento no particular)\n// No: FAC: Montar Log   (vem depois de qualquer resposta enviada, ou direto da rota \"registrar\")\nconst D = $('FAC: Decidir').first().json;\nconst r = $json || {};\nlet status = D.status || 'enviado';\nlet motivo = D.motivo || '';\nif (D.rota !== 'registrar') {\n  const falhou = !!r.error || Number(r.statusCode) >= 400;\n  let pdf = null;\n  try { pdf = $('FAC: Conferir Envio').first().json; } catch (e) { pdf = null; }   // so existe quando a rota foi \"arquivo\"\n  if (falhou) { status = 'falha'; motivo = String((r.error && (r.error.message || r.error)) || r.message || ('statusCode ' + r.statusCode)).slice(0, 200); }\n  else if (pdf && pdf.falhou) { motivo = 'PDF nao enviado (' + pdf.pdf_erro + '); foi so o texto'; }\n  else if (D.rota === 'cmd') { motivo = 'comando'; }\n}\nreturn [{ json: { fone: D.fone || '', artigo_id: D.artigo_id || null, status, motivo, pergunta: D.rota === 'cmd' ? '' : (D.pergunta || '') } }];\n"
+      },
+      "name": "FAC: Montar Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO ixc.fac_log (fone, artigo_id, status, motivo, pergunta) VALUES (NULLIF($1, ''), NULLIF($2, '')::int, $3, NULLIF($4, ''), NULLIF(left($5, 200), ''))",
+        "options": {
+          "queryReplacement": "={{ [$json.fone, String($json.artigo_id || ''), $json.status, $json.motivo, $json.pergunta] }}"
+        }
+      },
+      "name": "FAC: Registrar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2860,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook FAC (conversas privadas)": {
+      "main": [
+        [
+          {
+            "node": "FAC: Normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Normalizar": {
+      "main": [
+        [
+          {
+            "node": "FAC: Carregar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Carregar": {
+      "main": [
+        [
+          {
+            "node": "FAC: Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Decidir": {
+      "main": [
+        [
+          {
+            "node": "FAC: Rotear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Rotear": {
+      "main": [
+        [
+          {
+            "node": "FAC: Executar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FAC: Enviar Texto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FAC: Buscar PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FAC: Montar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Executar": {
+      "main": [
+        [
+          {
+            "node": "FAC: Enviar Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Enviar Texto": {
+      "main": [
+        [
+          {
+            "node": "FAC: Montar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Buscar PDF": {
+      "main": [
+        [
+          {
+            "node": "FAC: Montar Arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Montar Arquivo": {
+      "main": [
+        [
+          {
+            "node": "FAC: Enviar Arquivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Enviar Arquivo": {
+      "main": [
+        [
+          {
+            "node": "FAC: Conferir Envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Conferir Envio": {
+      "main": [
+        [
+          {
+            "node": "FAC: PDF falhou?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: PDF falhou?": {
+      "main": [
+        [
+          {
+            "node": "FAC: Enviar Texto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FAC: Montar Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAC: Montar Log": {
+      "main": [
+        [
+          {
+            "node": "FAC: Registrar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
