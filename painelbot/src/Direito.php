@@ -23,6 +23,7 @@ final class Direito
     public const CADASTROS = 'plugin_painelbot_cadastros';
     public const AVISOS    = 'plugin_painelbot_avisos';
     public const CONFIG    = 'plugin_painelbot_config';
+    public const FAC       = 'plugin_painelbot_fac';   // 0.6.0
 
     /** Área → [rótulo, descrição, bits que a área usa]. Ordem = ordem da matriz no perfil. */
     public const AREAS = [
@@ -32,6 +33,7 @@ final class Direito
         self::ESCALA    => ['Shoppings e escala', 'apelidos, horários, exceções de férias/folga', READ | UPDATE | DELETE],
         self::CADASTROS => ['Técnicos e contatos de setor', 'nomes, telefones, N2/financeiro/comercial…', READ | UPDATE | DELETE],
         self::AVISOS    => ['Operação e avisos automáticos', 'aba Operação: workflows (pausar/retomar), modo de envio, WhatsApp, leitura do IXC · alertas (próxima fase)', READ | UPDATE | DELETE],
+        self::FAC       => ['FAC (atendimento no WhatsApp)', 'aba FAC: itens com PDF e texto, números liberados, modo (desligado / só eu / lista / todos) · Excluir = apagar item e tirar número', READ | UPDATE | DELETE],
         self::CONFIG    => ['Parâmetros e conexão', 'editar parâmetros e bases do IXC, conexão (banco, n8n, WAHA) · token do IXC só com Configuração > Atualizar do GLPI', READ | UPDATE],
     ];
 
@@ -44,6 +46,7 @@ final class Direito
         'cadastros' => self::CADASTROS,
         'avisos'    => self::AVISOS,
         'config'    => self::CONFIG,
+        'fac'       => self::FAC,
     ];
 
     /** Seção da tela → área que precisa de Visualizar. */
@@ -55,6 +58,7 @@ final class Direito
         'contatos'   => self::CADASTROS,
         'mensagens'  => self::MENSAGENS,
         'variaveis'  => self::MENSAGENS,   // 0.4.1: variáveis das mensagens novas
+        'fac'        => self::FAC,
         'parametros' => self::CONFIG,
         'eventos'    => self::GERAL,
     ];

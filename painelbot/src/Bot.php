@@ -156,6 +156,9 @@ final class Bot
             $out['parametros'] = $this->parametros();   // lista completa (substitui a dos cartões)
             $out['feriados']   = $this->q("SELECT data::text AS data, coalesce(empresa, '') AS empresa, coalesce(id_condominio, '') AS id_condominio, descricao FROM ixc.feriados WHERE data >= current_date ORDER BY data LIMIT 20");
         }
+        if ($tem('fac')) {   // 0.6.0
+            $out['fac'] = (new Fac($this, ''))->dados();
+        }
         if ($tem('mensagens', 'variaveis')) {
             $out['mensagens'] = $this->mensagens();
             $out['variaveis'] = $this->variaveis();   // 0.4.1

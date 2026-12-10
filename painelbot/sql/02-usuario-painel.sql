@@ -1,9 +1,10 @@
--- Painel do Bot 0.5.2 — usuário do Postgres do bot (schema ixc) usado pelo GLPI.
+-- Painel do Bot 0.6.0 — usuário do Postgres do bot (schema ixc) usado pelo GLPI.
 -- Lê o schema (SEM a coluna ixc.empresas.auth, tokens do IXC). Grava: texto das mensagens (+ histórico), perguntas,
 -- apelidos, desde a 0.3.0 os cadastros (shoppings, escala base, técnicos, contatos de setor) e, desde a 0.4.0,
 -- mensagens novas (resp.N) e ligar/desligar qualquer mensagem; desde a 0.5.0 o VALOR dos parâmetros e os dados das bases
 -- (inclusive TROCAR o token do IXC: grava a coluna auth, mas continua sem poder LÊ-la) e a auditoria dessas mudanças;
 -- desde a 0.5.2 os alertas (ixc.alertas: criar, editar, pausar, excluir os criados no painel) e lê a sombra do motor novo.
+-- desde a 0.6.0 o FAC (itens com PDF, números liberados; lê o log) — só se o whatsapp-ixc 03_fac.sql já rodou.
 -- Não altera eventos, escala do dia (planilha) nem o texto padrão das mensagens do bot
 -- (o painel só grava texto_padrao nas mensagens criadas nele, resp.N). Não cria nem apaga parâmetros; cria bases (0.5.1, inativas) mas não apaga.
 -- Rodar como o dono do banco (usuário ixc), DEPOIS do 01-mensagens-perguntas.sql, trocando a senha (pode ser a mesma):
@@ -52,7 +53,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ixc.alertas TO painel_glpi;
 GRANT USAGE ON SEQUENCE ixc.alertas_id_seq TO painel_glpi;
 GRANT SELECT ON ixc.alertas_sombra TO painel_glpi;
 
--- conferência: t | t | t | f | t | t | f | t | t | t | f
+-- 0.6.0: FAC (tabelas criadas pelo whatsapp-ixc 03_fac.sql). Se ainda não existem, rode este arquivo de novo depois dele.
+DO $$ BEGIN
+  IF to_regclass('ixc.fac_artigos') IS NOT NULL THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ixc.fac_artigos, ixc.fac_liberados TO painel_glpi;
+    GRANT SELECT ON ixc.fac_log TO painel_glpi;
+    GRANT USAGE ON SEQUENCE ixc.fac_artigos_id_seq TO painel_glpi;
+  END IF;
+END $$;
+
+-- conferência: t | t | t | f | t | t | f | t | t | t | f | (FAC) t | f
 SELECT has_table_privilege('painel_glpi', 'ixc.mensagens', 'SELECT') AS le_mensagens,
        has_column_privilege('painel_glpi', 'ixc.mensagens', 'texto', 'UPDATE') AS edita_texto,
        has_table_privilege('painel_glpi', 'ixc.mensagens', 'INSERT') AS cria_mensagem,          -- 0.4.0 (resp.N)
@@ -63,4 +73,6 @@ SELECT has_table_privilege('painel_glpi', 'ixc.mensagens', 'SELECT') AS le_mensa
        has_column_privilege('painel_glpi', 'ixc.empresas', 'auth', 'UPDATE') AS troca_token,            -- 0.5.0
        has_table_privilege('painel_glpi', 'ixc.painel_auditoria', 'INSERT') AS audita,                 -- 0.5.0
        has_table_privilege('painel_glpi', 'ixc.alertas', 'UPDATE') AS edita_alertas,                  -- 0.5.2
-       has_table_privilege('painel_glpi', 'ixc.alertas_sombra', 'INSERT') AS grava_sombra;             -- sempre f
+       has_table_privilege('painel_glpi', 'ixc.alertas_sombra', 'INSERT') AS grava_sombra,              -- sempre f
+       coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_artigos'), 'UPDATE'), false) AS edita_fac,   -- 0.6.0 (t se o FAC existe)
+       coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_log'), 'INSERT'), false) AS grava_log_fac;     -- sempre f

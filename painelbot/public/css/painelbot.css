@@ -283,3 +283,7 @@ html.pbot-escuro .page-body .pbot[data-tema-ativo="escuro"] { padding: 4px 2px; 
 .pbot-op-hora { font-size: 12px; font-weight: 400; color: var(--pbot-texto-3); }
 .pbot-op-waha { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .pbot-op-waha .pbot-nota { flex-basis: 100%; margin-top: 2px; }
+
+/* 0.6.0 — FAC */
+.pbot-pdf { display: flex; flex-direction: column; gap: 6px; }
+.pbot-excede { color: #dc2626; font-weight: 600; }

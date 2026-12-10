@@ -39,12 +39,19 @@
  * 0.5.1:
  *   workflow_rodar    {id}                        Operação > Editar      (webhook "Rodar agora (painel)" do whatsapp-ixc 0.6.5)
  *   base_criar        {dados}                     Parâmetros > Editar + Configuração > Atualizar do GLPI (nasce inativa)
+ *   fac_item_salvar   {dados:{id,titulo,palavras,texto,ativo,ordem,pdf:{nome,base64},remover_pdf}}  FAC > Editar
+ *   fac_item_ligar    {id, ativo}                 FAC > Editar
+ *   fac_item_excluir  {id}                        FAC > Excluir
+ *   fac_liberar       {fone, nome}                FAC > Editar
+ *   fac_liberado_remover {fone}                   FAC > Excluir
+ *   fac_modo          {modo, max_hora, confirmar} FAC > Editar (TODOS pede digitar TODOS)
  */
 
 use GlpiPlugin\Painelbot\Bot;
 use GlpiPlugin\Painelbot\Direito;
 use GlpiPlugin\Painelbot\Editor;
 use GlpiPlugin\Painelbot\ErroDeUso;
+use GlpiPlugin\Painelbot\Fac;
 use GlpiPlugin\Painelbot\Operacao;
 use GlpiPlugin\Painelbot\Servicos;
 
@@ -103,6 +110,12 @@ $exige = [
     'auditoria'           => [Direito::CONFIG, READ],
     'workflow_rodar'      => [Direito::AVISOS, UPDATE],
     'base_criar'          => [Direito::CONFIG, UPDATE],
+    'fac_item_salvar'     => [Direito::FAC, UPDATE],
+    'fac_item_ligar'      => [Direito::FAC, UPDATE],
+    'fac_item_excluir'    => [Direito::FAC, DELETE],
+    'fac_liberar'         => [Direito::FAC, UPDATE],
+    'fac_liberado_remover' => [Direito::FAC, DELETE],
+    'fac_modo'            => [Direito::FAC, UPDATE],
 ];
 if (!isset($exige[$acao])) {
     $saida(['ok' => false, 'erro' => 'Ação desconhecida.'], 400);
@@ -188,6 +201,12 @@ try {
             return ['base' => (new Operacao(new Bot(), mb_substr($quem, 0, 100)))->criarBase(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [],
                 fn(string $url, string $auth) => $sv->ultimoEventoIxc($url, $auth))];
         })(),
+        'fac_item_salvar'     => ['fac' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->salvarItem(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [])],
+        'fac_item_ligar'      => (function () use ($quem, $id, $corpo) { (new Fac(new Bot(), mb_substr($quem, 0, 100)))->ligarItem($id, !empty($corpo['ativo'])); return ['id' => $id]; })(),
+        'fac_item_excluir'    => ['titulo' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->excluirItem($id)],
+        'fac_liberar'         => ['liberado' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->liberar((string) ($corpo['fone'] ?? ''), (string) ($corpo['nome'] ?? ''))],
+        'fac_liberado_remover' => (function () use ($quem, $corpo) { (new Fac(new Bot(), mb_substr($quem, 0, 100)))->removerLiberado((string) ($corpo['fone'] ?? '')); return []; })(),
+        'fac_modo'            => ['fac' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->salvarModo((string) ($corpo['modo'] ?? ''), $corpo['max_hora'] ?? 6, (string) ($corpo['confirmar'] ?? ''))],
         'auditoria'           => ['auditoria' => (new Operacao(new Bot(), mb_substr($quem, 0, 100)))->auditoria(60, (string) ($corpo['alvo'] ?? ''))],
     };
     $saida(['ok' => true] + $r);

@@ -10,6 +10,8 @@ Postgres de teste (socket/porta em `PGH`/`PGP`, padrão `/tmp/pg` e `5499`), usu
 | `teste-config.php` | 0.5.0: campos novos da Configuração (endereço e chave do n8n e do WAHA, ids pausáveis) |
 | `tela-operacao.js` | 0.5.0: aba Operação e Parâmetros no jsdom, gravando pelo `acao.php` real; n8n, WAHA e IXC falsos em `n8n-falso.php` (porta 8766); 0.5.1: Rodar agora e Nova base |
 | `teste-alertas-banco.sh` | 0.5.2: `ixc.alertas`/`ixc.alertas_sombra` do `sql/01` — linhas padrão, permissões do `painel_glpi`, restrições, rodar o 01/02 de novo sem desfazer edição |
+| `teste-fac.php` | 0.6.0: `Fac` (itens, PDF, palavras, liberados, modo, auditoria), direito FAC e o que o `painel_glpi` não pode no log. Banco com FAC: `reset-banco-fac.sh` (usa `fac-bot.sql`, cópia do `03_fac.sql` do whatsapp-ixc) |
+| `tela-fac.js` | 0.6.0: aba FAC no jsdom (modo, TODOS com confirmação, item com PDF, remover PDF, liberados, log, só leitura, servidor recusa sem o direito) |
 | `tela-mensagens.js` | `public/js/painel.js` no jsdom, gravando pelo `front/acao.php` real (GLPI simulado em `glpi-simulado.php`, servido por `servidor-teste.php`) |
 
 ```
@@ -20,4 +22,6 @@ tests/reset-banco.sh && php tests/teste-operacao.php
 php -S 127.0.0.1:8766 tests/n8n-falso.php &          # n8n/WAHA falsos (estado em n8n-estado.json)
 node tests/tela-operacao.js
 tests/teste-alertas-banco.sh                        # recria o banco sozinho
+tests/reset-banco-fac.sh && php tests/teste-fac.php
+tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-fac.js   # com o servidor 8765 no ar
 ```

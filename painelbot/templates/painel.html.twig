@@ -8,6 +8,7 @@
   'tecnicos':   ['ti-user-cog', 'Técnicos'],
   'contatos':   ['ti-address-book', 'Contatos de setor'],
   'mensagens':  ['ti-message-2', 'Mensagens'],
+  'fac':        ['ti-headset', 'FAC'],
   'variaveis':  ['ti-braces', 'Variáveis'],
   'parametros': ['ti-adjustments', 'Parâmetros'],
   'eventos':    ['ti-list-details', 'Últimos envios']
@@ -120,6 +121,20 @@
       </div>
       <div class="pbot-msg-ed" id="pbot-msg-ed"></div>
     </div>
+  </section>
+  {% endif %}
+
+  {% if 'fac' in nav.secoes %}
+  <section class="pbot-sec" data-sec="fac" {{ primeira == 'fac' ? '' : 'hidden' }}>
+    <div class="pbot-nota">Atendimento por WhatsApp no particular: a pessoa pergunta como configurar um equipamento e recebe o <b>texto</b> daqui junto com o <b>PDF</b>. Escolha abaixo <b>quem pode ser atendido</b> (o número 2121 também é de uso pessoal, por isso começa desligado) e cadastre os itens.</div>
+    <div class="pbot-op-modos" id="pbot-fac-modo"></div>
+    <h3 class="pbot-sub-t">Itens (manuais)</h3>
+    <div class="pbot-tabela-wrap"><table class="pbot-tabela" id="pbot-fac-itens"></table></div>
+    <h3 class="pbot-sub-t">Números liberados <span class="pbot-sub">(além dos técnicos cadastrados; valem no modo Lista)</span></h3>
+    <div id="pbot-fac-liberar"></div>
+    <div class="pbot-tabela-wrap"><table class="pbot-tabela" id="pbot-fac-liberados"></table></div>
+    <h3 class="pbot-sub-t">Últimas respostas do FAC</h3>
+    <div class="pbot-tabela-wrap"><table class="pbot-tabela" id="pbot-fac-log"></table></div>
   </section>
   {% endif %}
 

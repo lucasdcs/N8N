@@ -1,0 +1,366 @@
+<?php
+
+namespace GlpiPlugin\Painelbot;
+
+use PDO;
+
+/**
+ * 0.6.0 — FAC (atendimento por WhatsApp no particular): itens (texto + PDF opcional), números liberados e modo.
+ * Dados no schema ixc do bot (tabelas criadas pelo whatsapp-ixc 03_fac.sql). Direitos conferidos em front/acao.php.
+ * O PDF chega em base64 dentro do JSON (sem upload multipart: não depende do limite de upload do PHP).
+ * Toda gravação vai para ixc.painel_auditoria.
+ */
+final class Fac
+{
+    public const MODOS = ['NENHUM', 'EU', 'LISTA', 'TODOS'];
+    public const MAX_PDF = 5 * 1024 * 1024;       // 5 MiB (base64 cabe nos 8 MB padrão do PHP); maiores: scripts/fac_carregar_pdf.py
+    public const MAX_TEXTO = 3000;
+    public const MAX_LEGENDA = 1000;              // legenda de mídia no WhatsApp (CHECK da tabela)
+    public const MAX_PALAVRAS = 15;
+
+    public function __construct(private Bot $bot, private string $quem)
+    {
+    }
+
+    private function pdo(): PDO
+    {
+        return $this->bot->pdo();
+    }
+
+    private function op(): Operacao
+    {
+        return new Operacao($this->bot, $this->quem);
+    }
+
+    private function emTransacao(callable $fn): mixed
+    {
+        $pdo = $this->pdo();
+        $pdo->beginTransaction();
+        try {
+            $r = $fn($pdo);
+            $pdo->commit();
+            return $r;
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    private function um(string $sql, array $p = []): mixed
+    {
+        $st = $this->pdo()->prepare($sql);
+        $st->execute($p);
+        return $st->fetchColumn();
+    }
+
+    // ---------------------------------------------------------------- regras puras
+
+    /** Palavra-chave como o bot compara: minúsculo, sem acento, hífen e pontuação viram espaço. */
+    public static function normPalavra(string $s): string
+    {
+        return Editor::norm($s);
+    }
+
+    /**
+     * "ax2s, TP-Link; huawei" → [digitadas, normalizadas], sem repetidas.
+     * @param list<string>|string $entrada @return array{0:list<string>,1:list<string>}
+     */
+    public static function validarPalavras(array|string $entrada): array
+    {
+        $l = is_array($entrada) ? $entrada : (preg_split('/[,;\n]+/', $entrada) ?: []);
+        $dig = [];
+        $norm = [];
+        foreach ($l as $x) {
+            $x = trim(preg_replace('/\s+/u', ' ', (string) $x) ?? '');
+            if ($x === '') {
+                continue;
+            }
+            $n = self::normPalavra($x);
+            if (mb_strlen($n) < 3) {
+                throw new ErroDeUso('Palavra "' . $x . '" curta demais: use pelo menos 3 letras ou números (evita responder conversa à toa).');
+            }
+            if (mb_strlen($n) > 40 || substr_count($n, ' ') >= 6) {
+                throw new ErroDeUso('Palavra "' . $x . '" longa demais (até 40 caracteres e 6 palavras).');
+            }
+            if (!isset($norm[$n])) {
+                $norm[$n] = true;
+                $dig[] = mb_substr($x, 0, 60);
+            }
+        }
+        if ($dig === []) {
+            throw new ErroDeUso('Informe pelo menos uma palavra-chave (como a pessoa escreve: ax2s, tp-link…).');
+        }
+        if (count($dig) > self::MAX_PALAVRAS) {
+            throw new ErroDeUso('No máximo ' . self::MAX_PALAVRAS . ' palavras-chave por item.');
+        }
+        return [$dig, array_map('strval', array_keys($norm))];
+    }
+
+    /** Nome do arquivo seguro para o WhatsApp e para o banco. */
+    public static function nomeArquivo(string $n): string
+    {
+        $n = basename(str_replace('\\', '/', $n));
+        if (class_exists(\Normalizer::class)) {
+            $n = preg_replace('/\p{Mn}/u', '', (string) \Normalizer::normalize($n, \Normalizer::FORM_D)) ?? $n;
+        }
+        $n = preg_replace('/[^A-Za-z0-9 ._-]+/', '_', $n) ?? 'manual.pdf';
+        $n = trim(preg_replace('/\s+/', ' ', $n) ?? $n, " ._-");
+        if (!preg_match('/\.pdf$/i', $n)) {
+            $n = ($n === '' ? 'manual' : $n) . '.pdf';
+        }
+        return mb_substr($n, -120);
+    }
+
+    /** @return array{0:string,1:string} [conteúdo binário, nome] ou ErroDeUso */
+    public static function lerPdf(mixed $pdf): array
+    {
+        if (!is_array($pdf) || !isset($pdf['base64'])) {
+            throw new ErroDeUso('PDF não recebido.');
+        }
+        $b64 = preg_replace('/\s+/', '', (string) $pdf['base64']) ?? '';
+        if ($b64 === '' || strlen($b64) > (int) (self::MAX_PDF * 4 / 3) + 8) {
+            throw new ErroDeUso('PDF vazio ou maior que ' . (self::MAX_PDF / 1048576) . ' MB (para arquivos maiores use scripts/fac_carregar_pdf.py).');
+        }
+        $bin = base64_decode($b64, true);
+        if ($bin === false || $bin === '') {
+            throw new ErroDeUso('PDF corrompido no envio. Escolha o arquivo de novo.');
+        }
+        if (strlen($bin) > self::MAX_PDF) {
+            throw new ErroDeUso('PDF maior que ' . (self::MAX_PDF / 1048576) . ' MB (para arquivos maiores use scripts/fac_carregar_pdf.py).');
+        }
+        if (!str_starts_with($bin, '%PDF-')) {
+            throw new ErroDeUso('O arquivo não é um PDF.');
+        }
+        return [$bin, self::nomeArquivo((string) ($pdf['nome'] ?? 'manual.pdf'))];
+    }
+
+    // ---------------------------------------------------------------- leitura
+
+    public function instalado(): bool
+    {
+        return (bool) $this->um("SELECT to_regclass('ixc.fac_artigos') IS NOT NULL AND to_regclass('ixc.fac_liberados') IS NOT NULL AND to_regclass('ixc.fac_log') IS NOT NULL");
+    }
+
+    /** @return array<string,mixed> */
+    public function dados(): array
+    {
+        if (!$this->instalado()) {
+            return ['instalado' => false];
+        }
+        $itens = $this->pdo()->query("SELECT id, titulo, palavras, texto, coalesce(arquivo_nome, '') AS arquivo_nome, coalesce(octet_length(arquivo), 0) AS bytes,
+                                             ativo, ordem, coalesce(atualizado_por, criado_por, '') AS por, to_char(atualizado, 'DD/MM/YYYY HH24:MI') AS em,
+                                             (SELECT count(*) FROM ixc.fac_log l WHERE l.artigo_id = a.id AND l.status = 'enviado') AS enviados
+                                        FROM ixc.fac_artigos a ORDER BY ordem, id")->fetchAll();
+        foreach ($itens as &$i) {
+            $i['id'] = (int) $i['id'];
+            $i['ordem'] = (int) $i['ordem'];
+            $i['bytes'] = (int) $i['bytes'];
+            $i['enviados'] = (int) $i['enviados'];
+            $i['ativo'] = (bool) $i['ativo'];
+            $i['palavras'] = self::pgLista((string) $i['palavras']);
+        }
+        unset($i);
+        $lib = $this->pdo()->query("SELECT fone, coalesce(nome, '') AS nome, coalesce(criado_por, '') AS por, to_char(criado_em, 'DD/MM/YYYY') AS em FROM ixc.fac_liberados ORDER BY nome, fone")->fetchAll();
+        $log = $this->pdo()->query("SELECT to_char(l.ts, 'DD/MM HH24:MI') AS em, l.fone, coalesce(a.titulo, '') AS item, l.status, coalesce(l.motivo, '') AS motivo, coalesce(l.pergunta, '') AS pergunta
+                                      FROM ixc.fac_log l LEFT JOIN ixc.fac_artigos a ON a.id = l.artigo_id ORDER BY l.id DESC LIMIT 60")->fetchAll();
+        $par = [];
+        foreach ($this->pdo()->query("SELECT chave, valor FROM ixc.parametros WHERE chave IN ('fac_modo', 'fac_max_hora')")->fetchAll() as $r) {
+            $par[$r['chave']] = (string) $r['valor'];
+        }
+        $resumo = $this->pdo()->query("SELECT count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status = 'enviado') AS enviados24,
+                                              count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status <> 'enviado') AS outros24 FROM ixc.fac_log")->fetch();
+        return [
+            'instalado' => true,
+            'modo' => strtoupper($par['fac_modo'] ?? 'NENHUM'),
+            'modo_existe' => array_key_exists('fac_modo', $par),
+            'max_hora' => (int) ($par['fac_max_hora'] ?? 6),
+            'itens' => $itens,
+            'liberados' => $lib,
+            'log' => $log,
+            'enviados24' => (int) $resumo['enviados24'],
+            'outros24' => (int) $resumo['outros24'],
+            'max_pdf' => self::MAX_PDF,
+        ];
+    }
+
+    /** text[] vindo do Postgres ("{a,"b c"}") → lista. @return list<string> */
+    public static function pgLista(string $t): array
+    {
+        $t = trim($t, '{}');
+        if ($t === '') {
+            return [];
+        }
+        preg_match_all('/"((?:[^"\\\\]|\\\\.)*)"|([^,]+)/', $t, $m, PREG_SET_ORDER);
+        $out = [];
+        foreach ($m as $x) {
+            $out[] = isset($x[2]) && $x[2] !== '' ? $x[2] : stripslashes($x[1]);
+        }
+        return $out;
+    }
+
+    private static function pgArr(array $l): string
+    {
+        return '{' . implode(',', array_map(fn($x) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], (string) $x) . '"', $l)) . '}';
+    }
+
+    // ---------------------------------------------------------------- itens
+
+    /**
+     * Cria (id 0) ou altera um item. $d: id, titulo, palavras, texto, ativo, ordem, pdf {nome, base64}, remover_pdf.
+     * @param array<string,mixed> $d @return array{id:int,novo:bool}
+     */
+    public function salvarItem(array $d): array
+    {
+        $id = (int) ($d['id'] ?? 0);
+        $titulo = trim(preg_replace('/\s+/u', ' ', (string) ($d['titulo'] ?? '')) ?? '');
+        if ($titulo === '' || mb_strlen($titulo) > 80) {
+            throw new ErroDeUso('Nome do item: obrigatório, até 80 caracteres.');
+        }
+        [$dig, $norm] = self::validarPalavras($d['palavras'] ?? '');
+        $texto = trim(str_replace(["\r\n", "\r"], "\n", (string) ($d['texto'] ?? '')));
+        if ($texto === '') {
+            throw new ErroDeUso('Texto que será enviado: obrigatório (é o que a pessoa recebe).');
+        }
+        if (mb_strlen($texto) > self::MAX_TEXTO) {
+            throw new ErroDeUso('Texto longo demais (até ' . self::MAX_TEXTO . ' caracteres). Para o passo a passo, use o PDF.');
+        }
+        $ordem = max(0, min(999, (int) ($d['ordem'] ?? 0)));
+        $ativo = !empty($d['ativo']);
+
+        $atual = null;
+        if ($id > 0) {
+            $st = $this->pdo()->prepare('SELECT id, titulo, palavras, texto, arquivo_nome, (arquivo IS NOT NULL) AS tem, ativo FROM ixc.fac_artigos WHERE id = ?');
+            $st->execute([$id]);
+            $atual = $st->fetch();
+            if (!$atual) {
+                throw new ErroDeUso('Item não encontrado (pode ter sido excluído). Recarregue a página.');
+            }
+        }
+        $novoPdf = null;
+        if (!empty($d['pdf'])) {
+            $novoPdf = self::lerPdf($d['pdf']);
+        }
+        $remover = !empty($d['remover_pdf']) && $novoPdf === null;
+        $temPdf = $novoPdf !== null || ($atual && $atual['tem'] && !$remover);
+        if ($temPdf && mb_strlen($texto) > self::MAX_LEGENDA) {
+            throw new ErroDeUso('Com PDF, o texto vira a legenda do arquivo e cabe até ' . self::MAX_LEGENDA . ' caracteres (agora tem ' . mb_strlen($texto) . ').');
+        }
+        $st = $this->pdo()->prepare('SELECT titulo FROM ixc.fac_artigos WHERE id <> ? AND palavras_norm && ?::text[] ORDER BY id LIMIT 1');
+        $st->execute([$id, self::pgArr($norm)]);
+        $outro = $st->fetchColumn();
+        if ($outro !== false) {
+            throw new ErroDeUso('Alguma palavra já é do item "' . $outro . '". Cada palavra-chave fica em um só item (senão o bot não sabe qual mandar).');
+        }
+
+        $resumo = fn(string $t, array $p, string $arq, bool $a) => $t . ' | ' . implode(', ', $p) . ' | ' . ($arq !== '' ? $arq : 'sem PDF') . ' | ' . ($a ? 'ativo' : 'inativo');
+        $id = (int) $this->emTransacao(function (PDO $pdo) use ($id, $atual, $titulo, $dig, $norm, $texto, $ordem, $ativo, $novoPdf, $remover, $resumo) {
+            if ($id > 0) {
+                $pdo->prepare('UPDATE ixc.fac_artigos SET titulo = ?, palavras = ?::text[], palavras_norm = ?::text[], texto = ?, ordem = ?, ativo = ?, atualizado_por = ?, atualizado = now() WHERE id = ?')
+                    ->execute([$titulo, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $id]);
+            } else {
+                $st = $pdo->prepare('INSERT INTO ixc.fac_artigos (titulo, palavras, palavras_norm, texto, ordem, ativo, criado_por, atualizado_por) VALUES (?, ?::text[], ?::text[], ?, ?, ?, ?, ?) RETURNING id');
+                $st->execute([$titulo, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $this->quem]);
+                $id = (int) $st->fetchColumn();
+            }
+            if ($novoPdf !== null) {
+                $f = fopen('php://memory', 'r+');
+                fwrite($f, $novoPdf[0]);
+                rewind($f);
+                $st = $pdo->prepare("UPDATE ixc.fac_artigos SET arquivo = ?, arquivo_nome = ?, arquivo_tipo = 'application/pdf' WHERE id = ?");
+                $st->bindValue(1, $f, PDO::PARAM_LOB);
+                $st->bindValue(2, $novoPdf[1]);
+                $st->bindValue(3, $id, PDO::PARAM_INT);
+                $st->execute();
+                fclose($f);
+            } elseif ($remover) {
+                $pdo->prepare('UPDATE ixc.fac_artigos SET arquivo = NULL, arquivo_nome = NULL, arquivo_tipo = NULL WHERE id = ?')->execute([$id]);
+            }
+            $antes = $atual ? $resumo((string) $atual['titulo'], self::pgLista((string) $atual['palavras']), (string) ($atual['arquivo_nome'] ?? ''), (bool) $atual['ativo']) : null;
+            $arqDepois = $novoPdf !== null ? $novoPdf[1] : ($remover ? '' : (string) ($atual['arquivo_nome'] ?? ''));
+            $this->op()->registrar('fac_item', 'fac:' . $id, $antes, $resumo($titulo, $dig, $arqDepois, $ativo));
+            return $id;
+        });
+        return ['id' => $id, 'novo' => $atual === null];
+    }
+
+    public function ligarItem(int $id, bool $ativo): void
+    {
+        $st = $this->pdo()->prepare('SELECT ativo FROM ixc.fac_artigos WHERE id = ?');   // fetch da linha: fetchColumn() devolve false tanto para "sem linha" quanto para ativo = false
+        $st->execute([$id]);
+        $linha = $st->fetch();
+        if (!$linha) {
+            throw new ErroDeUso('Item não encontrado (pode ter sido excluído). Recarregue a página.');
+        }
+        if ((bool) $linha['ativo'] === $ativo) {
+            return;
+        }
+        $this->emTransacao(function (PDO $pdo) use ($id, $ativo) {
+            $pdo->prepare('UPDATE ixc.fac_artigos SET ativo = ?, atualizado_por = ?, atualizado = now() WHERE id = ?')->execute([$ativo ? 'true' : 'false', $this->quem, $id]);
+            $this->op()->registrar('fac_item', 'fac:' . $id, $ativo ? 'inativo' : 'ativo', $ativo ? 'ativo' : 'inativo');
+        });
+    }
+
+    public function excluirItem(int $id): string
+    {
+        $t = $this->um('SELECT titulo FROM ixc.fac_artigos WHERE id = ?', [$id]);
+        if ($t === false) {
+            throw new ErroDeUso('Item não encontrado (já excluído?).');
+        }
+        $this->emTransacao(function (PDO $pdo) use ($id, $t) {
+            $pdo->prepare('DELETE FROM ixc.fac_artigos WHERE id = ?')->execute([$id]);
+            $this->op()->registrar('fac_item', 'fac:' . $id, (string) $t, '(excluído)');
+        });
+        return (string) $t;
+    }
+
+    // ---------------------------------------------------------------- números liberados e modo
+
+    /** @return array{fone:string,nome:string} */
+    public function liberar(string $fone, string $nome): array
+    {
+        $f = Editor::fone($fone);
+        if ($f === null || $f === '') {
+            throw new ErroDeUso('Número inválido: use DDD + número (ex.: 41 99999-0000).');
+        }
+        $nome = mb_substr(trim(preg_replace('/\s+/u', ' ', $nome) ?? ''), 0, 80);
+        $ja = $this->um('SELECT fone FROM ixc.fac_liberados WHERE ixc.fac_chave(fone) = ixc.fac_chave(?)', [$f]);
+        if ($ja !== false) {
+            throw new ErroDeUso('Esse número já está na lista (' . $ja . ').');
+        }
+        $this->emTransacao(function (PDO $pdo) use ($f, $nome) {
+            $pdo->prepare('INSERT INTO ixc.fac_liberados (fone, nome, criado_por) VALUES (?, ?, ?)')->execute([$f, $nome === '' ? null : $nome, $this->quem]);
+            $this->op()->registrar('fac_liberado', $f, null, $nome === '' ? '(liberado)' : $nome);
+        });
+        return ['fone' => $f, 'nome' => $nome];
+    }
+
+    public function removerLiberado(string $fone): void
+    {
+        $f = preg_replace('/\D/', '', $fone) ?? '';
+        $nome = $this->um('SELECT coalesce(nome, \'\') FROM ixc.fac_liberados WHERE fone = ?', [$f]);
+        if ($nome === false) {
+            throw new ErroDeUso('Número não está na lista (já removido?).');
+        }
+        $this->emTransacao(function (PDO $pdo) use ($f, $nome) {
+            $pdo->prepare('DELETE FROM ixc.fac_liberados WHERE fone = ?')->execute([$f]);
+            $this->op()->registrar('fac_liberado', $f, (string) $nome, '(removido)');
+        });
+    }
+
+    /** Modo e limite por hora. TODOS pede confirmação digitada (qualquer pessoa que escrever para o número é atendida). */
+    public function salvarModo(string $modo, int|string $maxHora, string $confirmar = ''): array
+    {
+        $modo = strtoupper(trim($modo));
+        if (!in_array($modo, self::MODOS, true)) {
+            throw new ErroDeUso('Modo: use NENHUM, EU, LISTA ou TODOS.');
+        }
+        $atual = strtoupper((string) $this->um("SELECT valor FROM ixc.parametros WHERE chave = 'fac_modo'"));
+        if ($modo === 'TODOS' && $atual !== 'TODOS' && strtoupper(trim($confirmar)) !== 'TODOS') {
+            throw new ErroDeUso('Modo TODOS responde qualquer pessoa que escrever para o número. Para confirmar, digite TODOS.');
+        }
+        $op = $this->op();
+        $op->salvarParametro('fac_modo', $modo);
+        $op->salvarParametro('fac_max_hora', (string) $maxHora);
+        return ['modo' => $modo, 'max_hora' => (int) $maxHora, 'antes' => $atual];
+    }
+}

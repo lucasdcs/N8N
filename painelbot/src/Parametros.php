@@ -6,7 +6,7 @@ namespace GlpiPlugin\Painelbot;
  * 0.5.0 — o que cada parâmetro do bot (ixc.parametros) aceita, para editar na tela sem quebrar o workflow.
  * Regras puras (o harness testa sem banco). Parâmetro fora do catálogo: texto livre (até 2000 caracteres).
  *
- * tipo: modo | modo_lemb | simnao | int | hora | horarios | dias | fone | fone_ou_vazio | jid | jids | texto | url | sessao | regex | trocas
+ * tipo: modo | modo_lemb | facmodo | simnao | int | hora | horarios | dias | fone | fone_ou_vazio | jid | jids | texto | url | sessao | regex | trocas
  */
 final class Parametros
 {
@@ -20,6 +20,8 @@ final class Parametros
         'aviso_privado'         => ['simnao', 'Avisos de chamado no particular do técnico'],
         'lembrete_privado'      => ['simnao', 'Lembretes de visita no particular do técnico'],
         'planta_ativo'          => ['simnao', 'Manda a planta da loja no lembrete'],
+        'fac_modo'              => ['facmodo', 'FAC no WhatsApp: quem pode ser atendido (NENHUM, EU, LISTA ou TODOS)'],
+        'fac_max_hora'          => ['int', 'FAC: máximo de respostas por número por hora (0 = sem limite)', 0, 60],
         'feriados_ativo'        => ['simnao', 'Feriados param o reaviso'],
         'escala_ler_porto_belo' => ['simnao', 'Porto Belo/Tijucas vem da planilha ESCALAS'],
         'semtec_min'            => ['int', 'Minutos sem técnico até o 1º aviso', 1, 1440],
@@ -110,6 +112,9 @@ final class Parametros
             case 'modo_lemb':
                 $v = strtoupper($v);
                 return $v === '' || in_array($v, self::MODOS, true) ? $v : $erro('use NENHUM, SIMULAR, REAL ou deixe vazio.');
+            case 'facmodo':
+                $v = strtoupper($v);
+                return in_array($v, ['NENHUM', 'EU', 'LISTA', 'TODOS'], true) ? $v : $erro('use NENHUM, EU, LISTA ou TODOS.');
             case 'simnao':
                 $v = strtolower($v);
                 return in_array($v, ['sim', 'nao'], true) ? $v : $erro('use sim ou nao.');

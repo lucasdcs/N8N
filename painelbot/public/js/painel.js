@@ -1258,8 +1258,32 @@
           var s = inp.querySelector('[data-dia="seg"]').value; ['ter', 'qua', 'qui', 'sex'].forEach(function (d) { inp.querySelector('[data-dia="' + d + '"]').value = s; });
         });
         inp.appendChild(cp);
+      } else if (c.tipo === 'pdf') {
+        // 0.6.0 (FAC): escolhe o PDF; vai em base64 dentro do JSON (sem upload multipart). v = { nome, bytes } do que já está gravado
+        inp = el('div', 'pbot-pdf'); inp._st = { pdf: null, remover: false };
+        var fi = el('input', 'form-control'); fi.type = 'file'; fi.accept = 'application/pdf,.pdf';
+        var sit = el('div', 'pbot-dica', v && v.nome ? 'PDF atual: ' + v.nome + ' (' + (v.bytes / 1048576).toFixed(1).replace('.', ',') + ' MB). Escolha outro arquivo para trocar.' : 'Sem PDF: o bot manda só o texto.');
+        var rm = null;
+        fi.addEventListener('change', function () {
+          var f = fi.files && fi.files[0]; inp._st.pdf = null;
+          if (!f) { sit.textContent = v && v.nome ? 'PDF atual: ' + v.nome : 'Sem PDF: o bot manda só o texto.'; return; }
+          if (f.size > (c.max_bytes || 5242880)) { fi.value = ''; sit.textContent = 'O arquivo tem ' + (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB; o limite aqui é ' + Math.round((c.max_bytes || 5242880) / 1048576) + ' MB (maiores: scripts/fac_carregar_pdf.py).'; return; }
+          var fr = new FileReader();
+          fr.onload = function () { var u = String(fr.result), i = u.indexOf(','); inp._st.pdf = { nome: f.name, base64: u.slice(i + 1) }; sit.textContent = 'Novo PDF: ' + f.name + ' (' + (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB). Grava ao salvar.'; if (rm) rm.querySelector('input').checked = false; };
+          fr.onerror = function () { sit.textContent = 'Não consegui ler o arquivo.'; };
+          fr.readAsDataURL(f);
+        });
+        inp.appendChild(fi); inp.appendChild(sit);
+        if (v && v.nome) {
+          rm = el('label', 'pbot-multi-it'); var rc = el('input'); rc.type = 'checkbox'; rc.addEventListener('change', function () { inp._st.remover = rc.checked; if (rc.checked) { fi.value = ''; inp._st.pdf = null; } });
+          rm.appendChild(rc); rm.appendChild(document.createTextNode(' remover o PDF atual (o bot passa a mandar só o texto)')); inp.appendChild(rm);
+        }
       } else if (c.tipo === 'textarea') {
-        inp = el('textarea', 'form-control'); inp.rows = 2; inp.value = v || '';
+        inp = el('textarea', 'form-control'); inp.rows = c.linhas || 2; inp.value = v || '';
+        if (c.max) {
+          var ct = el('div', 'pbot-dica'); var atualiza = function () { var n = inp.value.length; ct.textContent = n + ' / ' + (typeof c.max === 'function' ? c.max() : c.max) + ' caracteres'; ct.classList.toggle('pbot-excede', n > (typeof c.max === 'function' ? c.max() : c.max)); };
+          inp.addEventListener('input', atualiza); atualiza(); bx.appendChild(inp); bx.appendChild(ct); inp._contador = true;
+        }
       } else if (c.tipo === 'check') {
         inp = el('label', 'pbot-multi-it'); var ck2 = el('input'); ck2.type = 'checkbox'; ck2.checked = !!v; inp.appendChild(ck2); inp.appendChild(document.createTextNode(' ' + (c.texto || 'sim')));
       } else {
@@ -1271,7 +1295,7 @@
         }
       }
       if (c.fixo) { inp.disabled = true; Array.prototype.forEach.call(inp.querySelectorAll ? inp.querySelectorAll('input,select') : [], function (x) { x.disabled = true; }); }
-      bx.appendChild(inp); ent[c.k] = { c: c, inp: inp };
+      if (!inp._contador) bx.appendChild(inp); ent[c.k] = { c: c, inp: inp };
       if (c.dica) bx.appendChild(el('div', 'pbot-dica', c.dica));
       grade.appendChild(bx);
     });
@@ -1288,6 +1312,7 @@
         var c = ent[k].c, inp = ent[k].inp;
         if (c.tipo === 'multi') o[k] = Array.prototype.filter.call(inp.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
         else if (c.tipo === 'horarios') { o[k] = {}; Array.prototype.forEach.call(inp.querySelectorAll('input'), function (x) { o[k][x.getAttribute('data-dia')] = x.value.trim(); }); }
+        else if (c.tipo === 'pdf') o[k] = { pdf: inp._st.pdf, remover: inp._st.remover };
         else if (c.tipo === 'check') o[k] = inp.querySelector('input').checked;
         else if (c.tipo === 'lista') o[k] = inp.value.split(/[,;\n]/).map(function (x) { return x.trim(); }).filter(Boolean);
         else o[k] = inp.value.trim();
@@ -1567,6 +1592,7 @@
     var c = { k: 'valor', rot: tp.rotulo, tipo: 'text', largo: true };
     if (tp.tipo === 'simnao') { c.tipo = 'select'; c.opcoes = [['sim', 'sim'], ['nao', 'não']]; }
     else if (tp.tipo === 'modo' || tp.tipo === 'modo_lemb') { c.tipo = 'select'; c.opcoes = (tp.tipo === 'modo_lemb' ? [['', 'igual aos avisos (vazio)']] : []).concat([['NENHUM', 'NENHUM — não envia'], ['SIMULAR', 'SIMULAR — só para o número de teste'], ['REAL', 'REAL — envia de verdade']]); }
+    else if (tp.tipo === 'facmodo') { c.tipo = 'select'; c.opcoes = [['NENHUM', 'NENHUM — FAC desligado'], ['EU', 'EU — só a conversa do próprio número'], ['LISTA', 'LISTA — técnicos cadastrados e números liberados'], ['TODOS', 'TODOS — qualquer pessoa (pede confirmação na aba FAC)']]; c.dica = 'Para ligar TODOS use a aba FAC.'; }
     else if (tp.tipo === 'int') { c.tipo = 'num'; c.dica = 'de ' + tp.min + ' a ' + tp.max; }
     else if (tp.tipo === 'hora') { c.tipo = 'num'; c.dica = 'hora cheia, 0 a 23'; }
     else if (tp.tipo === 'fone' || tp.tipo === 'fone_ou_vazio') c.dica = 'DDD + número' + (tp.tipo === 'fone_ou_vazio' ? ' (vazio = não sai)' : '');
@@ -1602,7 +1628,143 @@
     if (!servicos) statusServicos();
   }
 
-  function render() { aplicarExemplosBot(); operacao(); geral(); shoppings(); tecnicos(); contatos(); msgLista(); variaveis(); variaveisBot(); parametros(); eventos(); }
+  // ---------------------------------------------------------------- 0.6.0: FAC (atendimento por WhatsApp no particular)
+  var FAC_MODOS = [['NENHUM', 'Desligado', 'não responde ninguém'], ['EU', 'Só eu', 'responde só a conversa do próprio número (a 2121)'],
+    ['LISTA', 'Lista', 'técnicos cadastrados + números liberados abaixo'], ['TODOS', 'Todos', 'qualquer pessoa que escrever para o número']];
+  var FAC_COR = { NENHUM: '#64748b', EU: '#2563eb', LISTA: '#16a34a', TODOS: '#d97706' };
+  var FAC_ST = { enviado: '#16a34a', falha: '#dc2626', limite: '#d97706', 'sem telefone': '#64748b' };
+  function facCorta(t, n) { t = String(t || '').replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+  function facMB(b) { return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+
+  function facModoCard(f) {
+    var alvo = $('pbot-fac-modo'); alvo.textContent = '';
+    var ed = pode('fac', 'editar');
+    var c = el('div', 'pbot-card pbot-op-modo');
+    var h = el('div', 'pbot-card-cab'); h.appendChild(el('i', 'ti ti-headset'));
+    var tt = el('div'); tt.appendChild(el('b', null, 'Quem o FAC atende')); tt.appendChild(el('div', 'pbot-sub', 'parâmetros fac_modo e fac_max_hora · workflow "07 FAC" do whatsapp-ixc')); h.appendChild(tt); c.appendChild(h);
+    var st = el('div', 'pbot-chips'); st.appendChild(pill(f.modo === 'NENHUM' ? 'DESLIGADO' : f.modo, FAC_COR[f.modo])); st.appendChild(pill(f.enviados24 + ' respostas nas últimas 24 h', '#16a34a'));
+    if (f.outros24) st.appendChild(pill(f.outros24 + ' sem envio (limite/falha)', '#d97706'));
+    c.appendChild(st);
+    var atual = FAC_MODOS.filter(function (m) { return m[0] === f.modo; })[0];
+    c.appendChild(el('p', 'pbot-card-desc', atual ? atual[2] : ''));
+    var ret = el('div', 'pbot-retorno');
+    if (!f.modo_existe) { aviso(ret, false, 'O parâmetro fac_modo não existe no banco do bot: rode o 03_fac.sql do whatsapp-ixc.'); c.appendChild(ret); alvo.appendChild(c); return; }
+    if (ed) {
+      var seg = el('div', 'pbot-seg'), conf = el('div', 'pbot-op-confirma'); conf.hidden = true;
+      var salvar = function (modo, confirmar, max) {
+        aviso(ret, true, 'gravando…');
+        post('fac_modo', { modo: modo, max_hora: max, confirmar: confirmar || '' }).then(function (j) {
+          if (!j.ok) { aviso(ret, false, j.erro); return; }
+          avisoTopo(true, 'FAC: modo ' + j.fac.modo + ', até ' + j.fac.max_hora + ' respostas por número por hora. O bot usa na próxima mensagem.'); carregar();
+        });
+      };
+      var maxIn = el('input', 'form-control form-control-sm'); maxIn.type = 'number'; maxIn.min = 0; maxIn.max = 60; maxIn.value = f.max_hora; maxIn.style.width = '80px';
+      FAC_MODOS.forEach(function (m) {
+        var b = botao(m[0] === f.modo ? 'pri' : '', null, m[1]); b.setAttribute('data-modo', m[0]); b.title = m[2];
+        b.addEventListener('click', function () {
+          if (m[0] === f.modo) return;
+          if (m[0] === 'TODOS') {
+            conf.hidden = false; conf.textContent = '';
+            conf.appendChild(el('div', 'pbot-sub', 'TODOS responde qualquer pessoa que escrever para o número. Digite TODOS para confirmar:'));
+            var i = el('input', 'form-control form-control-sm'); i.setAttribute('data-confirma', '1'); var ok = botao('pri', 'ti-check', 'Confirmar');
+            ok.addEventListener('click', function () { salvar('TODOS', i.value, maxIn.value); });
+            conf.appendChild(i); conf.appendChild(ok); i.focus(); return;
+          }
+          conf.hidden = true; salvar(m[0], '', maxIn.value);
+        });
+        seg.appendChild(b);
+      });
+      c.appendChild(seg); c.appendChild(conf);
+      var lim = el('div', 'pbot-op-confirma'); lim.appendChild(el('span', 'pbot-sub', 'Máximo de respostas por número por hora (0 = sem limite): ')); lim.appendChild(maxIn);
+      var bl = botao('', 'ti-device-floppy', 'Salvar limite'); bl.addEventListener('click', function () { salvar(f.modo, '', maxIn.value); });
+      lim.appendChild(bl); c.appendChild(lim);
+    }
+    c.appendChild(ret); alvo.appendChild(c);
+  }
+
+  function formFacItem(i) {
+    var f = dados.fac, novo = !i;
+    return formulario(novo ? 'Novo item do FAC' : 'Editar ' + i.titulo, [
+      { k: 'titulo', rot: 'Nome do item', tipo: 'text', largo: true, dica: 'Só para vocês (ex.: Roteador TP-Link AC20).' },
+      { k: 'arquivo', rot: 'PDF do manual (opcional)', tipo: 'pdf', largo: true, max_bytes: f.max_pdf },
+      { k: 'texto', rot: 'Texto que o bot manda (com PDF, vai como legenda do arquivo)', tipo: 'textarea', linhas: 5, largo: true, max: function () { return 1000; },
+        dica: 'É este texto que a pessoa recebe — curto, não o passo a passo (esse fica no PDF). Sem PDF pode ter até 3000 caracteres.' },
+      { k: 'palavras', rot: 'Palavras que acionam (separadas por vírgula)', tipo: 'lista', largo: true,
+        dica: 'Como a pessoa escreve: ax2s, tp-link, huawei. Sem acento nem maiúscula; mínimo 3 letras. Cada palavra fica em um só item.' },
+      { k: 'ordem', rot: 'Ordem no menu', tipo: 'num', dica: 'Quando a pessoa pede "manual" sem dizer o modelo, o bot lista os itens nesta ordem.' },
+      { k: 'ativo', rot: 'Ativo', tipo: 'check', texto: 'o bot pode mandar este item' },
+    ], novo ? { titulo: '', texto: '', palavras: '', ordem: (f.itens.length ? Math.max.apply(null, f.itens.map(function (x) { return x.ordem; })) + 1 : 1), ativo: true, arquivo: null }
+      : { titulo: i.titulo, texto: i.texto, palavras: i.palavras.join(', '), ordem: i.ordem, ativo: i.ativo, arquivo: i.arquivo_nome ? { nome: i.arquivo_nome, bytes: i.bytes } : null },
+    function (d) {
+      var a = d.arquivo || {};
+      var corpo = { id: novo ? 0 : i.id, titulo: d.titulo, texto: d.texto, palavras: d.palavras, ordem: d.ordem, ativo: d.ativo, remover_pdf: !!a.remover };
+      if (a.pdf) corpo.pdf = a.pdf;
+      return post('fac_item_salvar', { dados: corpo }).then(function (j) { if (j.ok) j.msg = 'Item "' + d.titulo + '" ' + (novo ? 'criado.' : 'salvo.') + ' O bot usa na próxima mensagem.'; return j; });
+    });
+  }
+
+  function facItens(f) {
+    var ed = pode('fac', 'editar'), ex = pode('fac', 'excluir');
+    barra('pbot-fac-itens', 'Novo item', ed ? function () { formFacItem(null); } : null);
+    tabela($('pbot-fac-itens'), ['Ordem', 'Item', 'Palavras', 'Texto enviado', 'PDF', 'Enviados', 'Ativo'].concat(ed || ex ? [''] : []),
+      arr(f.itens).map(function (i) {
+        var at = botao('ico', i.ativo ? 'ti-toggle-right-filled' : 'ti-toggle-left', null, i.ativo ? 'Desativar' : 'Ativar');
+        at.style.color = i.ativo ? '#16a34a' : '#64748b'; at.setAttribute('data-ligar', i.id);
+        if (ed) at.addEventListener('click', function () {
+          at.disabled = true;
+          post('fac_item_ligar', { id: i.id, ativo: !i.ativo }).then(function (j) { if (!j.ok) { avisoTopo(false, j.erro); at.disabled = false; return; } avisoTopo(true, '"' + i.titulo + '" ' + (i.ativo ? 'desativado' : 'ativado') + '.'); carregar(); });
+        }); else at.disabled = true;
+        var l = [i.ordem, i.titulo, i.palavras.join(', '), facCorta(i.texto, 90), i.arquivo_nome ? i.arquivo_nome + ' · ' + facMB(i.bytes) : pill('só texto', '#64748b'), i.enviados, at];
+        if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacItem(i); }, function (x) { excluirEm('fac_item_excluir', { id: i.id }, 'Item "' + i.titulo + '" excluído.', x); }, i.titulo));
+        return l;
+      }), 'Nenhum item. Clique em "Novo item" para cadastrar o primeiro manual.');
+  }
+
+  function facLiberados(f) {
+    var ed = pode('fac', 'editar'), ex = pode('fac', 'excluir'), alvo = $('pbot-fac-liberar');
+    alvo.textContent = '';
+    if (ed) {
+      var linha = el('div', 'pbot-op-confirma');
+      var nm = el('input', 'form-control form-control-sm'); nm.placeholder = 'Nome (opcional)'; nm.setAttribute('data-lib-nome', '1');
+      var fn = el('input', 'form-control form-control-sm'); fn.placeholder = 'WhatsApp com DDD'; fn.setAttribute('data-lib-fone', '1');
+      var bt = botao('pri', 'ti-plus', 'Liberar número'), ret = el('div', 'pbot-retorno');
+      bt.addEventListener('click', function () {
+        bt.disabled = true;
+        post('fac_liberar', { fone: fn.value, nome: nm.value }).then(function (j) {
+          bt.disabled = false;
+          if (!j.ok) { aviso(ret, false, j.erro); return; }
+          avisoTopo(true, fone(j.liberado.fone) + ' liberado para o FAC (vale no modo LISTA).'); carregar();
+        });
+      });
+      linha.appendChild(nm); linha.appendChild(fn); linha.appendChild(bt); alvo.appendChild(linha); alvo.appendChild(ret);
+    }
+    tabela($('pbot-fac-liberados'), ['Nome', 'WhatsApp', 'Liberado por', 'Em'].concat(ex ? [''] : []),
+      arr(f.liberados).map(function (n) {
+        var l = [n.nome || '—', fone(n.fone), n.por, n.em];
+        if (ex) l.push(acoesLinha(false, true, null, function (x) { excluirEm('fac_liberado_remover', { fone: n.fone }, fone(n.fone) + ' removido da lista.', x); }, n.nome || fone(n.fone)));
+        return l;
+      }), 'Nenhum número liberado. No modo LISTA o FAC atende só os técnicos cadastrados.');
+  }
+
+  function facLog(f) {
+    tabela($('pbot-fac-log'), ['Quando', 'Número', 'Item', 'Resultado', 'Motivo', 'Pergunta'],
+      arr(f.log).map(function (e) { return [e.em, fone(e.fone) || e.fone, e.item || '—', pill(e.status, FAC_ST[e.status]), facCorta(e.motivo, 80), facCorta(e.pergunta, 60)]; }),
+      'Nenhuma resposta registrada ainda.');
+  }
+
+  function fac() {
+    if (!$('pbot-fac-modo') || !dados.fac) return;
+    var f = dados.fac;
+    if (!f.instalado) {
+      $('pbot-fac-modo').textContent = '';
+      var av = el('div', 'pbot-aviso'); av.appendChild(el('i', 'ti ti-database-off'));
+      av.appendChild(el('div', null, 'As tabelas do FAC ainda não existem no banco do bot. Rode o banco/03_fac.sql do whatsapp-ixc e, depois, o painelbot/sql/02-usuario-painel.sql.'));
+      $('pbot-fac-modo').appendChild(av); return;
+    }
+    facModoCard(f); facItens(f); facLiberados(f); facLog(f);
+  }
+
+  function render() { aplicarExemplosBot(); operacao(); geral(); shoppings(); tecnicos(); contatos(); msgLista(); variaveis(); variaveisBot(); parametros(); fac(); eventos(); }
 
   // ---------------------------------------------------------------- abas e carga
   Array.prototype.forEach.call(raiz.querySelectorAll('.pbot-abas [data-sec]'), function (b) {
