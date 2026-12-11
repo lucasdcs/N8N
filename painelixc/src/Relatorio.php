@@ -198,7 +198,8 @@ final class Relatorio
             $or[] = [$nomeCol => $this->expandirNomes($nomeCol, $nomes)];
         }
         if ($ids) {
-            $or[] = [$idCol => $ids];
+            // "id:N" é o item sem nome: não pode puxar o N de outra base, que é outro cadastro
+            $or[] = [$idCol => $ids, 'OR' => [[$nomeCol => null], [$nomeCol => '']]];
         }
         if ($nulo) {
             $or[] = [$idCol => null];
@@ -274,19 +275,31 @@ final class Relatorio
 
         $dims = [];
         foreach (self::DIMENSOES as $dim => [$idCol, $nomeCol]) {
+            // cada base do IXC numera os seus cadastros: o mesmo id pode ser assuntos diferentes e o mesmo
+            // assunto ter ids diferentes. Fora Base e Status, agrupa pelo nome (igual aos filtros).
+            $porNome = $dim !== 'base' && $dim !== 'status';
             $acc = [];
             foreach ($rows as $r) {
                 $id = $r[$idCol];
-                $chave = ($id === null || $id === '' ) ? '0' : (string) $id;
+                $bruto = $porNome ? trim((string) ($r[$nomeCol] ?? '')) : '';
+                if ($id === null || $id === '') {
+                    $chave = '0';
+                } elseif ($porNome) {
+                    $chave = $bruto !== '' ? 'nome:' . self::normalizar($bruto) : 'id:' . (int) $id;
+                } else {
+                    $chave = (string) $id;
+                }
                 if (!isset($acc[$chave])) {
-                    $nome = $r[$nomeCol];
+                    $nome = $porNome ? $bruto : $r[$nomeCol];
                     if ($chave === '0') {
                         $nome = $dim === 'diagnostico' ? 'Sem diagnóstico' : ($dim === 'condominio' ? 'Sem condomínio' : ($dim === 'tecnico' ? 'Sem técnico' : 'Não informado'));
                     } elseif ($nome === null || $nome === '') {
-                        $nome = '#' . $chave;
+                        $nome = '#' . (int) $id;
                     }
-                    $acc[$chave] = ['id' => $chave === '0' ? null : (int) $chave, 'nome' => $nome, 'n' => 0, 'soma_h' => 0.0, 'com_h' => 0,
+                    $acc[$chave] = ['id' => $chave === '0' ? null : (int) $id, 'nome' => $nome, 'n' => 0, 'soma_h' => 0.0, 'com_h' => 0,
                         'cor' => $dim === 'base' ? ($r['base_cor'] ?? null) : null];
+                } elseif ($bruto !== '' && !preg_match('/\(\d+\)\s*$/', $bruto) && preg_match('/\(\d+\)\s*$/', $acc[$chave]['nome'])) {
+                    $acc[$chave]['nome'] = $bruto;   // prefere o nome sem "(1)"
                 }
                 $acc[$chave]['n']++;
                 if ($r['duracao_h'] !== null) {
