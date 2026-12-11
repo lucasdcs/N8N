@@ -201,24 +201,56 @@
     pizza('status', dims.status.itens, true, function (x) { return CORES_STATUS[x.nome]; });
   }
 
+  var TAMANHOS = [10, 15, 25, 50];
+  var pagTab = {};   // dimensão => { p: página (1..), tam: itens por página }; volta à página 1 a cada consulta nova
+
   function renderTabelas(d) {
     var wrap = $('pixc-rel-tabelas'), fr = document.createDocumentFragment();
+    pagTab = {};
     [['assunto', '#2563eb'], ['diagnostico', '#db2777'], ['condominio', '#059669'], ['tecnico', '#7c3aed']].forEach(function (par) {
-      var dim = d.dimensoes[par[0]]; var card = el('div', 'pixc-rel-card');
-      var tit = el('div', 'pixc-rel-card-titulo', dim.rotulo); tit.appendChild(el('span', 'pixc-sub', dim.itens.length + ' itens')); card.appendChild(tit);
-      var t = el('table'), th = el('thead'), tr = el('tr');
-      [['', dim.rotulo], ['num', 'O.S.'], ['num', '%'], ['num', 'Média']].forEach(function (c) { tr.appendChild(el('th', c[0], c[1])); }); th.appendChild(tr); t.appendChild(th);
-      var tb = el('tbody'); var maxN = dim.itens.length ? dim.itens[0].n : 1;
-      dim.itens.slice(0, 15).forEach(function (it) {
-        var r = el('tr'); var td = el('td'); td.appendChild(document.createTextNode(it.nome));
-        var b = el('div', 'barra'); var i = el('i'); i.style.width = Math.round(it.n * 100 / maxN) + '%'; i.style.setProperty('--c', par[1]); b.appendChild(i); td.appendChild(b); r.appendChild(td);
-        r.appendChild(el('td', 'num', fmtNum(it.n))); r.appendChild(el('td', 'num', fmtNum(it.pct, 1) + '%')); r.appendChild(el('td', 'num', fmtHoras(it.media_h)));
-        tb.appendChild(r);
-      });
-      if (!dim.itens.length) { var r0 = el('tr'); var td0 = el('td', null, 'Sem dados'); td0.colSpan = 4; r0.appendChild(td0); tb.appendChild(r0); }
-      t.appendChild(tb); card.appendChild(t); fr.appendChild(card);
+      var card = el('div', 'pixc-rel-card');
+      desenharCard(card, d.dimensoes[par[0]], par[0], par[1]);
+      fr.appendChild(card);
     });
     wrap.replaceChildren(fr);
+  }
+
+  /** Uma tabela de dimensão, com paginação (a lista completa já está no navegador). */
+  function desenharCard(card, dim, chave, cor) {
+    var pg = pagTab[chave] || (pagTab[chave] = { p: 1, tam: 15 });
+    var total = dim.itens.length, paginas = Math.max(1, Math.ceil(total / pg.tam));
+    if (pg.p > paginas) pg.p = paginas;
+    var ini = (pg.p - 1) * pg.tam, fim = Math.min(total, ini + pg.tam);
+    var tit = el('div', 'pixc-rel-card-titulo', dim.rotulo); tit.appendChild(el('span', 'pixc-sub', total + (total === 1 ? ' item' : ' itens')));
+    var t = el('table'), th = el('thead'), tr = el('tr');
+    [['', dim.rotulo], ['num', 'O.S.'], ['num', '%'], ['num', 'Média']].forEach(function (c) { tr.appendChild(el('th', c[0], c[1])); }); th.appendChild(tr); t.appendChild(th);
+    var tb = el('tbody'); var maxN = total ? dim.itens[0].n : 1;
+    dim.itens.slice(ini, fim).forEach(function (it) {
+      var r = el('tr'); var td = el('td'); td.appendChild(document.createTextNode(it.nome));
+      var b = el('div', 'barra'); var i = el('i'); i.style.width = Math.round(it.n * 100 / maxN) + '%'; i.style.setProperty('--c', cor); b.appendChild(i); td.appendChild(b); r.appendChild(td);
+      r.appendChild(el('td', 'num', fmtNum(it.n))); r.appendChild(el('td', 'num', fmtNum(it.pct, 1) + '%')); r.appendChild(el('td', 'num', fmtHoras(it.media_h)));
+      tb.appendChild(r);
+    });
+    if (!total) { var r0 = el('tr'); var td0 = el('td', null, 'Sem dados'); td0.colSpan = 4; r0.appendChild(td0); tb.appendChild(r0); }
+    t.appendChild(tb);
+    card.replaceChildren(tit, t);
+    if (total > TAMANHOS[0]) {
+      var rod = el('div', 'pixc-rel-pag');
+      var refazer = function () { desenharCard(card, dim, chave, cor); };
+      var ir = function (n) { return function () { pg.p = n; refazer(); }; };
+      var bt = function (txt, n, off, rot) { var b = el('button', 'pixc-rel-pag-bt', txt); b.type = 'button'; b.disabled = off; b.title = rot; b.setAttribute('aria-label', rot); b.addEventListener('click', ir(n)); return b; };
+      var sel = el('select', 'pixc-rel-pag-tam'); sel.setAttribute('aria-label', 'Itens por página');
+      TAMANHOS.forEach(function (n) { var o = new Option(n + ' por página', String(n)); o.selected = n === pg.tam; sel.appendChild(o); });
+      sel.addEventListener('change', function () { var primeiro = (pg.p - 1) * pg.tam; pg.tam = +sel.value; pg.p = Math.floor(primeiro / pg.tam) + 1; refazer(); });
+      rod.appendChild(el('span', 'pixc-sub', (ini + 1) + '–' + fim + ' de ' + total));
+      rod.appendChild(sel);
+      rod.appendChild(bt('«', 1, pg.p <= 1, 'Primeira página'));
+      rod.appendChild(bt('‹', pg.p - 1, pg.p <= 1, 'Página anterior'));
+      rod.appendChild(el('span', 'pixc-sub', pg.p + ' / ' + paginas));
+      rod.appendChild(bt('›', pg.p + 1, pg.p >= paginas, 'Próxima página'));
+      rod.appendChild(bt('»', paginas, pg.p >= paginas, 'Última página'));
+      card.appendChild(rod);
+    }
   }
 
   function renderAmostra(d) {
