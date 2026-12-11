@@ -23,7 +23,7 @@
   };
 
   var st = {
-    modo: 'abertos', periodo: null, dados: null, agora: null, carregadoEm: 0, falhas: 0, bases: {},
+    modo: 'abertos', periodo: null, periodoAb: { de: '', ate: '' }, dados: null, agora: null, carregadoEm: 0, falhas: 0, bases: {},
     filtro: filtroVazio(), ord: { campo: 'data_abertura', dir: 'asc' }, pagina: 1, aberto: {},
     det: {}, osAberta: {}   // 0.13.3: detalhe ao vivo por "base:atendimento" e O.S. abertas/fechadas por "base:os"
   };
@@ -61,6 +61,16 @@
     return d + 'd' + (h % 24 ? ' ' + (h % 24) + 'h' : '');
   }
   function diaISO(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+  /** 0.17.3: 'AAAA-MM-DD' válido ou '' (lado vazio do período dos Abertos). */
+  function diaValido(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : ''; }
+  /** 0.17.3: atendimento aberto dentro do período dos Abertos (data de abertura; sem ela, primeiro_visto). Limites inclusivos. */
+  function noPeriodoAb(a) {
+    var de = st.periodoAb.de, ate = st.periodoAb.ate;
+    if (!de && !ate) return true;
+    var dia = String(a.data_abertura || a.primeiro_visto || '').slice(0, 10);
+    if (!dia) return false;
+    return (!de || dia >= de) && (!ate || dia <= ate);
+  }
   function periodoPadrao(dias) {
     var ate = new Date(), de = new Date(); de.setDate(de.getDate() - (dias || 30));
     return { de: diaISO(de), ate: diaISO(ate) };
@@ -82,7 +92,7 @@
     return tag;
   }
   function guardar() {
-    try { localStorage.setItem(CHAVE_LS, JSON.stringify({ m: st.modo, p: st.periodo, f: st.filtro, o: st.ord })); } catch (e) { /* sem storage */ }
+    try { localStorage.setItem(CHAVE_LS, JSON.stringify({ m: st.modo, p: st.periodo, pa: st.periodoAb, f: st.filtro, o: st.ord })); } catch (e) { /* sem storage */ }
   }
   function restaurar() {
     try {
@@ -110,16 +120,20 @@
     }
     if (v.o && typeof v.o.campo === 'string') st.ord = { campo: v.o.campo, dir: v.o.dir === 'desc' ? 'desc' : 'asc' };
     if (v.p && /^\d{4}-\d{2}-\d{2}$/.test(v.p.de || '') && /^\d{4}-\d{2}-\d{2}$/.test(v.p.ate || '')) st.periodo = { de: v.p.de, ate: v.p.ate };
+    if (v.pa) st.periodoAb = { de: diaValido(v.pa.de), ate: diaValido(v.pa.ate) };
   }
   /** Filtros salvos (tela "atendimento"): o modo Abertos/Finalizados NÃO faz parte do filtro; o período só vale em Finalizados. */
-  function obterFiltroSalvo() { return { f: st.filtro, o: st.ord, p: st.periodo }; }
+  function obterFiltroSalvo() { return { f: st.filtro, o: st.ord, p: st.periodo, pa: st.periodoAb }; }
   function limparFiltros() {
-    st.filtro = filtroVazio(); st.pagina = 1; $('pixc-busca').value = ''; render();
+    st.filtro = filtroVazio(); st.pagina = 1; $('pixc-busca').value = '';
+    if (st.modo === 'abertos') st.periodoAb = { de: '', ate: '' };   // 0.17.3: Limpar também tira o período dos Abertos
+    render();
   }
   function aplicarFiltroSalvo(v) {
     var pAntes = JSON.stringify(st.periodo);
     st.filtro = filtroVazio();
-    if (v && typeof v === 'object') { v = Object.assign({}, v); if (st.modo !== 'finalizados') delete v.p; }
+    if (v && typeof v === 'object') { v = Object.assign({}, v); if (st.modo !== 'finalizados') delete v.p; else delete v.pa; }
+    if (st.modo === 'abertos') st.periodoAb = { de: '', ate: '' };   // filtro salvo sem 'pa' = Abertos sem período
     lerEstado(v);
     st.pagina = 1; st.aberto = {};
     $('pixc-busca').value = st.filtro.busca || '';
@@ -232,8 +246,10 @@
       var on = b.getAttribute('data-modo') === st.modo;
       b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    $('pixc-periodo').hidden = st.modo !== 'finalizados';
-    $('pixc-de').value = st.periodo.de; $('pixc-ate').value = st.periodo.ate;
+    var fin = st.modo === 'finalizados';
+    $('pixc-todos').hidden = fin; $('pixc-dica-fin').hidden = !fin; $('pixc-dica-ab').hidden = fin;
+    var pv = fin ? st.periodo : st.periodoAb;
+    $('pixc-de').value = pv.de; $('pixc-ate').value = pv.ate;
     Array.prototype.forEach.call(document.querySelectorAll('#pixc-tabela th[data-ord]'), function (th) {
       th.classList.remove('asc', 'desc');
       if (th.getAttribute('data-ord') === st.ord.campo) th.classList.add(st.ord.dir);
@@ -280,6 +296,11 @@
     f.appendChild(parte(lista.length, st.modo === 'abertos'
       ? (lista.length === 1 ? 'atendimento aberto' : 'atendimentos abertos')
       : (lista.length === 1 ? 'atendimento finalizado' : 'atendimentos finalizados')));
+    var pa = st.periodoAb;
+    if (st.modo === 'abertos' && (pa.de || pa.ate)) {
+      var dd = function (s) { return s.split('-').reverse().join('/'); };
+      f.appendChild(document.createTextNode(pa.de && pa.ate ? ' de ' + dd(pa.de) + ' a ' + dd(pa.ate) : (pa.de ? ' desde ' + dd(pa.de) : ' até ' + dd(pa.ate))));
+    }
     f.appendChild(document.createTextNode(' · '));
     f.appendChild(parte(nOs, nOs === 1 ? 'O.S.' : 'O.S. no total'));
     if (st.modo === 'finalizados' && st.dados.periodo) {
@@ -595,12 +616,14 @@
     var agora = agoraServidor();
     var todos = Array.isArray(st.dados.atendimentos) ? st.dados.atendimentos : [];
     todos.forEach(enriquecer);
+    var totalGeral = todos.length;
+    if (st.modo === 'abertos') todos = todos.filter(noPeriodoAb);   // 0.17.3: período dos Abertos (cards, selects, resumo, página e CSV partem daqui)
     var semBase = todos.filter(function (a) { return passa(a, st.filtro, true); });
     var lista = ordenar(semBase.filter(function (a) { return passa(a, st.filtro, false); }));
     st.lista = lista;   // 0.12.0: base do CSV
     renderBases(semBase, agora);
     renderSelects(todos);
-    renderResumo(lista, todos.length);
+    renderResumo(lista, totalGeral);
     renderPaginacao(lista.length);
     var corpo = $('pixc-linhas'), frag = document.createDocumentFragment();
     if (!lista.length) {
@@ -642,7 +665,8 @@
         a.os.map(function (o) { return [o.id, o.protocolo || '', nomeOuId(o.assunto, o.id_assunto), so[o.status] || o.status || ''].join(' · '); }).join(' | ')
       ];
     });
-    var per = st.modo === 'finalizados' && st.periodo ? '_' + st.periodo.de + '_a_' + st.periodo.ate : '';
+    var pp = st.modo === 'finalizados' ? st.periodo : st.periodoAb;
+    var per = pp && (pp.de || pp.ate) ? '_' + (pp.de || 'inicio') + '_a_' + (pp.ate || 'hoje') : '';
     return { prefixo: 'atendimentos-' + st.modo + per, colunas: colunas, linhas: linhas };
   }
   function renderRelogio() {
@@ -719,10 +743,20 @@
       b.addEventListener('click', function () { trocarModo(b.getAttribute('data-modo')); });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#pixc-periodo [data-dias]'), function (b) {
-      b.addEventListener('click', function () { st.periodo = periodoPadrao(+b.getAttribute('data-dias')); st.pagina = 1; render(); carregar(); });
+      b.addEventListener('click', function () {
+        var p = periodoPadrao(+b.getAttribute('data-dias'));
+        if (st.modo === 'finalizados') { st.periodo = p; st.pagina = 1; render(); carregar(); }
+        else { st.periodoAb = p; st.pagina = 1; render(); }   // Abertos: já estão todos no navegador
+      });
     });
+    $('pixc-todos').addEventListener('click', function () { st.periodoAb = { de: '', ate: '' }; st.pagina = 1; render(); });
     $('pixc-aplicar').addEventListener('click', function () {
       var de = $('pixc-de').value, ate = $('pixc-ate').value;
+      if (st.modo === 'abertos') {   // 0.17.3: Abertos aceita um lado só; os dois vazios = todos
+        de = diaValido(de); ate = diaValido(ate);
+        if (de && ate && de > ate) { var u = de; de = ate; ate = u; }
+        st.periodoAb = { de: de, ate: ate }; st.pagina = 1; render(); return;
+      }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate)) return;
       st.periodo = de <= ate ? { de: de, ate: ate } : { de: ate, ate: de }; st.pagina = 1; render(); carregar();
     });

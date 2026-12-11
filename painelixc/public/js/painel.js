@@ -26,7 +26,8 @@
     carregadoEm: 0,       // Date.now() da última carga
     bases: {},            // codigo -> base
     aba: 'abertas',
-    periodo: { de: '', ate: '' },
+    periodo: { de: '', ate: '' },     // Finalizados
+    periodoAb: { de: '', ate: '' },   // 0.17.3: Abertos (vazio = todos); filtra pela data de abertura
     filtro: { bases: [], busca: '', status: [], assunto: [], tecnico: [], condominio: [], setor: [], atrasadas: false },
     ord: { campo: 'idade', dir: 'desc' },
     pagina: 1,
@@ -69,12 +70,24 @@
     var ate = new Date(); var de = new Date(); de.setDate(de.getDate() - (dias || 30));
     return { de: diaISO(de), ate: diaISO(ate) };
   }
+  /** 0.17.3: 'AAAA-MM-DD' válido ou '' (lado vazio do período dos Abertos). */
+  function diaValido(s) { return /^\d{4}-\d{2}-\d{2}$/.test(s || '') ? s : ''; }
+  /** 0.17.3: O.S. aberta dentro do período dos Abertos (data de abertura; sem ela, primeiro_visto). Limites inclusivos. */
+  function noPeriodoAb(c) {
+    var de = st.periodoAb.de, ate = st.periodoAb.ate;
+    if (!de && !ate) return true;
+    var dia = String(c.data_abertura || c.primeiro_visto || '').slice(0, 10);
+    if (!dia) return false;
+    return (!de || dia >= de) && (!ate || dia <= ate);
+  }
   function aplicarAba() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-aba]'), function (b) {
       var on = b.getAttribute('data-aba') === st.aba;
       b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    $('pixc-periodo').hidden = st.aba !== 'resolvidas';
+    var fin = st.aba === 'resolvidas';
+    $('pixc-todos').hidden = fin; $('pixc-dica-fin').hidden = !fin; $('pixc-dica-ab').hidden = fin;
+    if (!fin) { $('pixc-de').value = st.periodoAb.de; $('pixc-ate').value = st.periodoAb.ate; }
     if (st.aba === 'resolvidas') st.filtro.atrasadas = false;   // não se aplica a resolvidas
     Array.prototype.forEach.call(document.querySelectorAll('#pixc-tabela th[data-rot-abertas]'), function (th) {
       th.textContent = th.getAttribute(st.aba === 'resolvidas' ? 'data-rot-resolvidas' : 'data-rot-abertas');
@@ -103,7 +116,7 @@
     return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   }
   function guardar() {
-    try { localStorage.setItem('pixc_glpi_filtro', JSON.stringify({ f: st.filtro, o: st.ord, aba: st.aba, p: st.periodo })); } catch (e) { /* sem storage */ }
+    try { localStorage.setItem('pixc_glpi_filtro', JSON.stringify({ f: st.filtro, o: st.ord, aba: st.aba, p: st.periodo, pa: st.periodoAb })); } catch (e) { /* sem storage */ }
   }
   function restaurar() {
     try { lerEstado(JSON.parse(localStorage.getItem('pixc_glpi_filtro') || 'null')); } catch (e) { /* sem storage */ }
@@ -120,22 +133,26 @@
       if (v && v.o && v.o.campo) st.ord = v.o;
       if (v && (v.aba === 'resolvidas' || v.aba === 'abertas')) st.aba = v.aba;
       if (v && v.p && v.p.de && v.p.ate) st.periodo = v.p;
+      if (v && v.pa) st.periodoAb = { de: diaValido(v.pa.de), ate: diaValido(v.pa.ate) };
     }
   }
   /** Filtros salvos: o que se guarda e como se aplica. A ABA NÃO faz parte do filtro: ele vale na aba em que você está
    *  (o período guardado só é usado quando se está em Resolvidas). */
   function obterFiltroSalvo() {
-    return { f: st.filtro, o: st.ord, p: st.periodo };
+    return { f: st.filtro, o: st.ord, p: st.periodo, pa: st.periodoAb };
   }
   /** Mesma rotina do botão "Limpar" (também usada ao escolher "— nenhum —" nos filtros salvos). */
   function limparFiltros() {
     st.filtro = { bases: [], busca: '', status: [], assunto: [], tecnico: [], condominio: [], setor: [], atrasadas: false };
-    $('pixc-busca').value = ''; st.pagina = 1; render();
+    $('pixc-busca').value = ''; st.pagina = 1;
+    if (st.aba !== 'resolvidas') { st.periodoAb = { de: '', ate: '' }; aplicarAba(); }   // 0.17.3: Limpar também tira o período dos Abertos
+    render();
   }
   function aplicarFiltroSalvo(v) {
     var abaAntes = st.aba, pAntes = JSON.stringify(st.periodo);
     st.filtro = { bases: [], busca: '', status: [], assunto: [], tecnico: [], condominio: [], setor: [], atrasadas: false };
-    if (v && typeof v === 'object') { v = Object.assign({}, v); delete v.aba; if (st.aba !== 'resolvidas') delete v.p; }
+    if (v && typeof v === 'object') { v = Object.assign({}, v); delete v.aba; if (st.aba !== 'resolvidas') delete v.p; else delete v.pa; }
+    if (st.aba !== 'resolvidas') st.periodoAb = { de: '', ate: '' };   // filtro salvo sem 'pa' = Abertos sem período
     lerEstado(v);
     st.pagina = 1; st.aberto = {};
     $('pixc-busca').value = st.filtro.busca || '';
@@ -447,6 +464,8 @@
       f.appendChild(document.createTextNode(' de ' + fmtDia(st.periodo.de) + ' a ' + fmtDia(st.periodo.ate)));
     } else {
       f.appendChild(parte(lista.length, lista.length === 1 ? 'O.S. aberta' : 'O.S. abertas'));
+      var pa = st.periodoAb;
+      if (pa.de || pa.ate) f.appendChild(document.createTextNode(pa.de && pa.ate ? ' de ' + fmtDia(pa.de) + ' a ' + fmtDia(pa.ate) : (pa.de ? ' desde ' + fmtDia(pa.de) : ' até ' + fmtDia(pa.ate))));
       f.appendChild(document.createTextNode(' · '));
       f.appendChild(botao(semTec, 'sem técnico', 'semtec', soSemTec, 'Mostrar só as O.S. sem técnico'));
       f.appendChild(document.createTextNode(' · '));
@@ -462,6 +481,7 @@
     var atrasoMs = ((st.dados.config || {}).atraso_horas || 48) * 3600000;
     var todos = Array.isArray(st.dados.chamados) ? st.dados.chamados : [];
     todos.forEach(function (c) { enriquecer(c, agora, atrasoMs); });
+    if (st.aba !== 'resolvidas') todos = todos.filter(noPeriodoAb);   // 0.17.3: período dos Abertos (cards, selects, resumo, página e CSV já partem daqui)
 
     var semBase = todos.filter(function (c) { return passa(c, st.filtro, true); });
     var lista = semBase.filter(function (c) { return passa(c, st.filtro, false); }).sort(comparar);
@@ -493,7 +513,8 @@
         c.id_ticket, c.prioridade, c.mensagem
       ];
     });
-    var per = fin && st.periodo.de ? '_' + st.periodo.de + '_a_' + st.periodo.ate : '';
+    var pp = fin ? st.periodo : st.periodoAb;
+    var per = pp.de || pp.ate ? '_' + (pp.de || 'inicio') + '_a_' + (pp.ate || 'hoje') : '';
     return { prefixo: 'os-' + (fin ? 'finalizadas' : 'abertas') + per, colunas: colunas, linhas: linhas };
   }
 
@@ -608,10 +629,20 @@
       });
     });
     Array.prototype.forEach.call(document.querySelectorAll('#pixc-periodo [data-dias]'), function (b) {
-      b.addEventListener('click', function () { st.periodo = periodoPadrao(+b.getAttribute('data-dias')); aplicarAba(); guardar(); carregar(); });
+      b.addEventListener('click', function () {
+        var p = periodoPadrao(+b.getAttribute('data-dias'));
+        if (st.aba === 'resolvidas') { st.periodo = p; aplicarAba(); guardar(); carregar(); }
+        else { st.periodoAb = p; st.pagina = 1; aplicarAba(); render(); }   // Abertos: já estão todos no navegador, não precisa buscar de novo
+      });
     });
+    $('pixc-todos').addEventListener('click', function () { st.periodoAb = { de: '', ate: '' }; st.pagina = 1; aplicarAba(); render(); });
     $('pixc-aplicar').addEventListener('click', function () {
       var de = $('pixc-de').value, ate = $('pixc-ate').value;
+      if (st.aba !== 'resolvidas') {   // 0.17.3: Abertos aceita um lado só; os dois vazios = todos
+        de = diaValido(de); ate = diaValido(ate);
+        if (de && ate && de > ate) { var u = de; de = ate; ate = u; }
+        st.periodoAb = { de: de, ate: ate }; st.pagina = 1; aplicarAba(); render(); return;
+      }
       if (!de || !ate) return;
       if (de > ate) { var t = de; de = ate; ate = t; }
       st.periodo = { de: de, ate: ate }; aplicarAba(); guardar(); carregar();
@@ -634,7 +665,7 @@
     ? window.PixcFiltros.montar({ raiz: $('pixc-salvos'), url: raiz.getAttribute('data-filtros'), tela: 'painel', direitos: direitos(), obter: obterFiltroSalvo, aplicar: aplicarFiltroSalvo, limpar: limparFiltros })
     : Promise.resolve(null);
   pFiltros.then(function (padrao) {
-    if (padrao) { st.filtro = { bases: [], busca: '', status: [], assunto: [], tecnico: [], condominio: [], setor: [], atrasadas: false }; padrao = Object.assign({}, padrao); delete padrao.aba; if (st.aba !== 'resolvidas') delete padrao.p; lerEstado(padrao); $('pixc-busca').value = st.filtro.busca || ''; aplicarAba(); guardar(); }
+    if (padrao) { st.filtro = { bases: [], busca: '', status: [], assunto: [], tecnico: [], condominio: [], setor: [], atrasadas: false }; padrao = Object.assign({}, padrao); delete padrao.aba; if (st.aba !== 'resolvidas') { delete padrao.p; st.periodoAb = { de: '', ate: '' }; } else delete padrao.pa; lerEstado(padrao); $('pixc-busca').value = st.filtro.busca || ''; aplicarAba(); guardar(); }
     carregar();
   });
   setInterval(function () { if (!document.hidden) carregar(); }, INTERVALO_MS);

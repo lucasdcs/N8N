@@ -24,7 +24,7 @@
     </div>
   </div>
 
-  <div class="pixc-periodo" id="pixc-periodo" hidden>
+  <div class="pixc-periodo" id="pixc-periodo">
     <label>De <input type="date" id="pixc-de" class="form-control form-control-sm"></label>
     <label>Até <input type="date" id="pixc-ate" class="form-control form-control-sm"></label>
     <div class="btn-group">
@@ -33,7 +33,9 @@
       <button type="button" class="btn btn-sm btn-outline-secondary" data-dias="90">90 dias</button>
     </div>
     <button type="button" class="btn btn-sm btn-primary" id="pixc-aplicar">Aplicar</button>
-    <span class="pixc-sub">histórico guardado: últimos {{ nav.historico_dias }} dias</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="pixc-todos" hidden title="Tirar o período e mostrar todos os abertos">Todos</button>
+    <span class="pixc-sub" id="pixc-dica-fin">histórico guardado: últimos {{ nav.historico_dias }} dias</span>
+    <span class="pixc-sub" id="pixc-dica-ab" hidden>filtra pela data de abertura · vazio = todos os abertos</span>
   </div>
 
   <section class="pixc-bases" id="pixc-bases" aria-label="Bases IXC"></section>
