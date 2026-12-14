@@ -7,5 +7,5 @@ CREATE TABLE ixc.escala_base (empresa text, id_condominio text, tipo text, tecni
 CREATE TABLE ixc.escala_dia (data date, empresa text, id_condominio text, tecnico text);
 CREATE TABLE ixc.contatos_setor (id serial PRIMARY KEY, setor text, nome text, fone text, ordem int, ativo bool);
 CREATE TABLE ixc.feriados (data date, empresa text, id_condominio text, descricao text);
-CREATE TABLE ixc.eventos (id serial PRIMARY KEY);
+CREATE TABLE ixc.eventos (id serial PRIMARY KEY, ts timestamptz NOT NULL DEFAULT now(), empresa text, tipo text NOT NULL DEFAULT 'notificacao', id_chamado text, protocolo text, evento text, grupo text, mentioned text[], texto text, status text NOT NULL DEFAULT 'ok', motivo text, tentativas int DEFAULT 0, ultima_tentativa timestamptz);
 CREATE TABLE ixc.funcionarios (empresa text, id_func text, nome text);

@@ -136,7 +136,6 @@ final class Bot
             $out['parametros'] = array_values(array_filter($this->parametros(), fn($p) => $p['principal']));
             $out['empresas']   = $this->empresas();
             $out['eventos']    = $this->resumoEventos();
-            $out['ultimos']    = $this->ultimosEventos(40);
             $out['escala_sync'] = $this->q('SELECT max(sincronizado) AS em, count(*) FILTER (WHERE data = current_date) AS hoje, count(*) FILTER (WHERE data = current_date + 1) AS amanha FROM ixc.escala_dia')[0];
             $out['contagens']  = $this->q('SELECT (SELECT count(*) FROM ixc.locais) AS shoppings, (SELECT count(*) FROM ixc.tecnicos) AS tecnicos,
                                                   (SELECT count(*) FROM ixc.contatos_setor WHERE ativo) AS contatos')[0];
@@ -421,12 +420,92 @@ final class Bot
                            FROM ixc.eventos WHERE ts > now() - interval '24 hours' GROUP BY tipo ORDER BY tipo");
     }
 
-    /** @return list<array<string,mixed>> */
-    public function ultimosEventos(int $n): array
+    /** 0.6.2: opções de "por página" (as mesmas da tela). */
+    public const POR_PAGINA = [10, 25, 50, 100];
+
+    /** 0.6.2: até onde o histórico de "Últimos envios" volta. Só limita a tela: nada é apagado do banco. */
+    public const ENVIOS_HISTORICO = '3 months';
+
+    /**
+     * 0.6.2: histórico de envios, paginado no servidor, com o destino de cada um.
+     * @return array{ok:bool,itens:list<array<string,mixed>>,total:int,pag:int,por:int}
+     */
+    public function envios(int $pag, int $por): array
     {
-        return $this->q("SELECT to_char(ts, 'DD/MM HH24:MI') AS em, empresa, tipo, status, coalesce(motivo, '') AS motivo,
-                                coalesce(protocolo, '') AS protocolo, left(regexp_replace(coalesce(texto, ''), '\s+', ' ', 'g'), 160) AS texto
-                           FROM ixc.eventos ORDER BY ts DESC LIMIT " . max(1, min(200, $n)));
+        $por = in_array($por, self::POR_PAGINA, true) ? $por : self::POR_PAGINA[0];
+        $onde = "FROM ixc.eventos WHERE ts > now() - interval '" . self::ENVIOS_HISTORICO . "'";
+        $total = (int) $this->q("SELECT count(*) AS n $onde")[0]['n'];
+        $pag = max(1, min($pag, max(1, (int) ceil($total / $por))));
+        $rows = $this->q("SELECT to_char(ts, 'DD/MM/YYYY HH24:MI') AS em, coalesce(empresa, '') AS empresa, tipo, status, coalesce(motivo, '') AS motivo,
+                                 coalesce(protocolo, '') AS protocolo, left(regexp_replace(coalesce(texto, ''), '\s+', ' ', 'g'), 160) AS texto,
+                                 coalesce(grupo, '') AS destino, coalesce(array_to_json(mentioned)::text, '[]') AS marcados
+                            $onde ORDER BY ts DESC, id DESC LIMIT $por OFFSET " . (($pag - 1) * $por));
+        $nomes = $rows === [] ? ['fones' => [], 'grupos' => []] : $this->nomesDeDestino();
+        $itens = [];
+        foreach ($rows as $r) {
+            $marcados = (array) json_decode((string) $r['marcados'], true);
+            $r['para'] = self::destino((string) $r['destino'], (string) $r['status'], $nomes);
+            $r['marcados'] = [];
+            if ($r['para'] !== null && $r['para']['tipo'] === 'grupo') {
+                foreach ($marcados as $m) {
+                    $d = preg_replace('/\D/', '', explode('@', (string) $m)[0]) ?? '';
+                    if ($d !== '') {
+                        $r['marcados'][] = ['fone' => $d, 'nome' => $nomes['fones'][self::chaveFone($d)] ?? ''];
+                    }
+                }
+            }
+            unset($r['destino']);
+            $itens[] = $r;
+        }
+        return ['ok' => true, 'itens' => $itens, 'total' => $total, 'pag' => $pag, 'por' => $por];
+    }
+
+    /** DDD + últimos 8 dígitos: casa o número com/sem 55 e com/sem o 9º dígito (mesma regra do ixc.fac_chave). */
+    public static function chaveFone(string $fone): string
+    {
+        $d = preg_replace('/\D/', '', $fone) ?? '';
+        if (strlen($d) >= 12 && str_starts_with($d, '55')) {
+            $d = substr($d, 2);
+        }
+        return strlen($d) >= 10 ? substr($d, 0, 2) . substr($d, -8) : $d;
+    }
+
+    /** Nomes conhecidos para telefones (técnicos, contatos de setor) e grupos (shoppings, parâmetros). @return array{fones:array<string,string>,grupos:array<string,string>} */
+    private function nomesDeDestino(): array
+    {
+        $fones = [];
+        foreach ($this->q("SELECT nome, fone FROM ixc.tecnicos WHERE coalesce(fone, '') <> ''
+                           UNION ALL SELECT nome, fone FROM ixc.contatos_setor WHERE coalesce(fone, '') <> ''") as $r) {
+            $fones[self::chaveFone((string) $r['fone'])] ??= (string) $r['nome'];
+        }
+        $grupos = [];
+        foreach ($this->q("SELECT valor, chave FROM ixc.parametros WHERE chave IN ('grupo_automacao', 'grupo_sem_local', 'grupo_dono')") as $r) {
+            $grupos[(string) $r['valor']] ??= ['grupo_automacao' => 'Grupo de automação', 'grupo_sem_local' => 'Grupo "local não identificado"', 'grupo_dono' => 'Grupo do dono'][$r['chave']];
+        }
+        $shoppings = [];
+        foreach ($this->q('SELECT grupo, nome FROM ixc.locais ORDER BY nome') as $r) {
+            $shoppings[(string) $r['grupo']][] = (string) $r['nome'];
+        }
+        foreach ($shoppings as $jid => $l) {
+            $grupos[$jid] ??= implode(', ', array_slice($l, 0, 2)) . (count($l) > 2 ? ' +' . (count($l) - 2) : '');
+        }
+        return ['fones' => $fones, 'grupos' => $grupos];
+    }
+
+    /**
+     * Para quem o aviso foi (ixc.eventos.grupo = chatId do WhatsApp). "ignorado" não foi enviado a ninguém.
+     * @param array{fones:array<string,string>,grupos:array<string,string>} $nomes @return array{tipo:string,fone:string,nome:string}|null
+     */
+    public static function destino(string $jid, string $status, array $nomes): ?array
+    {
+        if ($jid === '' || $status === 'ignorado') {
+            return null;
+        }
+        if (str_ends_with($jid, '@g.us')) {
+            return ['tipo' => 'grupo', 'fone' => '', 'nome' => $nomes['grupos'][$jid] ?? 'Grupo ' . $jid];
+        }
+        $d = preg_replace('/\D/', '', explode('@', $jid)[0]) ?? '';
+        return ['tipo' => 'numero', 'fone' => $d, 'nome' => $nomes['fones'][self::chaveFone($d)] ?? ''];
     }
 
     /**

@@ -303,3 +303,20 @@ html.pbot-escuro .page-body .pbot[data-tema-ativo="escuro"] { padding: 4px 2px; 
   .pbot-opcao .form-select { flex-basis: calc(100% - 40px); }
   .pbot-opcao .form-control { flex-basis: 100%; margin-left: 30px; order: 1; }
 }
+
+/* 0.6.2: paginação */
+.pbot-pag { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: flex-end; margin: 6px 0 14px; color: var(--pbot-texto-2); font-size: 13px; }
+.pbot-pag-nav { display: inline-flex; align-items: center; gap: 2px; }
+.pbot-pag-nav button:disabled { opacity: .35; cursor: default; }
+.pbot-pag-info { padding: 0 8px; white-space: nowrap; }
+.pbot-pag-por { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.pbot-pag-por select { width: auto; }
+/* 0.6.2: variável recolhida/expandida (a linha toda é clicável) */
+.pbot-linha-botao { cursor: pointer; }
+.pbot-linha-botao:hover > td { background: var(--pbot-acento-fundo); }
+.pbot-var-alternar { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.pbot-var-alternar:focus-visible { outline: 2px solid var(--pbot-acento); outline-offset: 2px; }
+.pbot-var-resumo { color: var(--pbot-texto-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46ch; }
+/* 0.6.2: coluna "Enviado para" */
+.pbot-para { min-width: 150px; }
+.pbot-para-sim { color: var(--pbot-aviso); font-size: 12px; }

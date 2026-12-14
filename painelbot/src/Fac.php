@@ -233,7 +233,8 @@ final class Fac
         unset($i);
         $lib = $this->pdo()->query("SELECT fone, coalesce(nome, '') AS nome, coalesce(criado_por, '') AS por, to_char(criado_em, 'DD/MM/YYYY') AS em FROM ixc.fac_liberados ORDER BY nome, fone")->fetchAll();
         $log = $this->pdo()->query("SELECT to_char(l.ts, 'DD/MM HH24:MI') AS em, l.fone, coalesce(a.titulo, '') AS item, l.status, coalesce(l.motivo, '') AS motivo, coalesce(l.pergunta, '') AS pergunta
-                                      FROM ixc.fac_log l LEFT JOIN ixc.fac_artigos a ON a.id = l.artigo_id ORDER BY l.id DESC LIMIT 60")->fetchAll();
+                                      FROM ixc.fac_log l LEFT JOIN ixc.fac_artigos a ON a.id = l.artigo_id
+                                     WHERE l.ts > now() - interval '3 months' ORDER BY l.id DESC LIMIT 500")->fetchAll();
         $par = [];
         foreach ($this->pdo()->query("SELECT chave, valor FROM ixc.parametros WHERE chave IN ('fac_modo', 'fac_max_hora')")->fetchAll() as $r) {
             $par[$r['chave']] = (string) $r['valor'];

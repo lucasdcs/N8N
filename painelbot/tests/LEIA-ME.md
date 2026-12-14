@@ -14,9 +14,13 @@ Postgres de teste (socket/porta em `PGH`/`PGP`, padrão `/tmp/pg` e `5499`), usu
 | `tela-fac.js` | 0.6.0: aba FAC no jsdom (modo, TODOS com confirmação, item com PDF, remover PDF, liberados, log, só leitura, servidor recusa sem o direito) |
 | `teste-menus.php` | 0.6.1: `Fac` menus (criar, editar, gatilho único entre menus e itens, opções, submenu, ligar, excluir, resumo do cartão) e o caso sem o `04_fac_menus.sql` (`SEM_MENUS=1` + argumento `sem`). `fac-menus-bot.sql` é cópia do `04_fac_menus.sql` do whatsapp-ixc 0.6.8 |
 | `tela-menus.js` | 0.6.1: tela de Menus no jsdom; com `BOT=<pasta com FAC_Carregar.sql e FAC_Decidir.js>` confere o que o bot responde com o que a tela gravou |
+| `teste-envios.php` | 0.6.2: `Bot::envios` (3 meses, paginação, destino por número/grupo, marcados) |
+| `tela-paginas.js` | 0.6.2: paginação (Variáveis, FAC, Últimos envios), variáveis recolhíveis e coluna "Enviado para" |
 | `tela-mensagens.js` | `public/js/painel.js` no jsdom, gravando pelo `front/acao.php` real (GLPI simulado em `glpi-simulado.php`, servido por `servidor-teste.php`) |
 
 ```
+tests/reset-banco.sh && php tests/teste-envios.php
+tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-paginas.js              # com o servidor 8765 no ar
 tests/reset-banco.sh && php tests/teste-mensagens.php
 php -S 127.0.0.1:8765 tests/servidor-teste.php &   # outro terminal
 node tests/tela-mensagens.js                        # precisa do jsdom (npm i jsdom@24 numa pasta fora do plugin, NODE_PATH)

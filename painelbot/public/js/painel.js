@@ -1,4 +1,5 @@
-/* Painel do Bot 0.5.0 — o painel OPERA o bot (whatsapp-ixc): aba Operação, parâmetros e bases editáveis, mensagens,
+/* Painel do Bot 0.6.2 — variáveis recolhíveis, paginação (Variáveis, FAC, Últimos envios) e "Enviado para" no histórico de 3 meses.
+ * Painel do Bot 0.5.0 — o painel OPERA o bot (whatsapp-ixc): aba Operação, parâmetros e bases editáveis, mensagens,
  * cadastros e leitura do banco do bot (schema ixc).
  * Só existem no HTML as seções que o perfil vê; o JSON também só traz essas.
  * 0.5.1: Rodar agora (webhook do whatsapp-ixc 0.6.5) e Nova base (administrador; nasce inativa a partir do último evento do IXC).
@@ -50,6 +51,59 @@
       tb.appendChild(r);
     });
     t.appendChild(tb);
+  }
+  // ---------------------------------------------------------------- 0.6.2: paginação (uma por tabela, independentes)
+  var POR_PAGINA = [10, 25, 50, 100];
+  var pagEstado = {};   // id da tabela -> { pag, por }
+  function estadoPag(id) {
+    if (!pagEstado[id]) {
+      var por = 0;
+      try { por = +window.localStorage.getItem('pbot.por.' + id); } catch (e) { por = 0; }
+      pagEstado[id] = { pag: 1, por: POR_PAGINA.indexOf(por) >= 0 ? por : POR_PAGINA[0] };
+    }
+    return pagEstado[id];
+  }
+  /** Rodapé « ‹ 1–10 de 23 › » + "por página", logo abaixo da tabela. */
+  function rodapePag(t, total, redesenhar) {
+    var id = t.id, e = estadoPag(id), wrap = t.parentNode, velho = $(id + '-pag');
+    var foco = velho && velho.contains(document.activeElement) ? document.activeElement.getAttribute('data-pag') : null;
+    if (velho) velho.remove();
+    if (!total) return;
+    var paginas = Math.ceil(total / e.por), r = el('div', 'pbot-pag'); r.id = id + '-pag';
+    var nav = el('div', 'pbot-pag-nav');
+    var ir = function (nome, icone, titulo, destino) {
+      var b = botao('ico', icone, null, titulo); b.setAttribute('data-pag', nome); b.setAttribute('aria-label', titulo);
+      b.disabled = destino < 1 || destino > paginas || destino === e.pag;
+      b.addEventListener('click', function () { e.pag = destino; redesenhar(); });
+      nav.appendChild(b);
+    };
+    ir('primeira', 'ti-chevrons-left', 'Primeira página', 1);
+    ir('anterior', 'ti-chevron-left', 'Página anterior', e.pag - 1);
+    nav.appendChild(el('span', 'pbot-pag-info', ((e.pag - 1) * e.por + 1) + '–' + Math.min(e.pag * e.por, total) + ' de ' + total));
+    ir('proxima', 'ti-chevron-right', 'Próxima página', e.pag + 1);
+    ir('ultima', 'ti-chevrons-right', 'Última página', paginas);
+    r.appendChild(nav);
+    var rot = el('label', 'pbot-pag-por'), s = el('select', 'form-select form-select-sm'); s.setAttribute('data-pag', 'por');
+    POR_PAGINA.forEach(function (n) { var o = el('option', null, n); o.value = n; s.appendChild(o); });
+    s.value = e.por;
+    s.addEventListener('change', function () {
+      e.por = +s.value; e.pag = 1;
+      try { window.localStorage.setItem('pbot.por.' + id, String(e.por)); } catch (x) { /* só lembra a escolha */ }
+      redesenhar();
+    });
+    rot.appendChild(s); rot.appendChild(document.createTextNode(' por página')); r.appendChild(rot);
+    wrap.parentNode.insertBefore(r, wrap.nextSibling);
+    if (foco) { var alvo = r.querySelector('[data-pag="' + foco + '"]'); if (alvo && !alvo.disabled) alvo.focus(); }
+  }
+  /** tabela() só com a página atual; "linha" monta as células de um item. */
+  function tabelaPag(t, cab, itens, linha, vazio, depois) {
+    if (!t) return;
+    var e = estadoPag(t.id);
+    e.pag = Math.min(Math.max(1, e.pag), Math.max(1, Math.ceil(itens.length / e.por)));
+    var pagina = itens.slice((e.pag - 1) * e.por, e.pag * e.por);
+    tabela(t, cab, pagina.map(linha), vazio);
+    if (depois) depois(pagina);
+    rodapePag(t, itens.length, function () { tabelaPag(t, cab, itens, linha, vazio, depois); });
   }
   function bloco() { var d = el('div'); for (var i = 0; i < arguments.length; i++) { var a = arguments[i]; if (a) d.appendChild(a instanceof Node ? a : el('div', null, a)); } return d; }
 
@@ -193,10 +247,39 @@
     tabela($('pbot-feriados'), ['Data', 'Base', 'Shopping', 'Descrição'],
       arr(dados.feriados).map(function (f) { return [String(f.data).split('-').reverse().join('/'), f.empresa || 'todas', f.id_condominio || 'todos', f.descricao]; }), 'Nenhum feriado cadastrado à frente.');
   }
+  /** Célula "Enviado para": número (com o nome, se for conhecido) ou grupo (com quem foi marcado). */
+  function envioPara(e) {
+    var p = e.para;
+    if (!p) return '—';
+    var d = el('div', 'pbot-para');
+    if (p.tipo === 'numero') {
+      d.appendChild(el('b', null, fone(p.fone)));
+      if (p.nome) d.appendChild(el('div', 'pbot-sub', p.nome));
+    } else {
+      d.appendChild(el('b', null, 'Grupo'));
+      d.appendChild(el('div', 'pbot-sub', p.nome));
+      if (arr(e.marcados).length) d.appendChild(el('div', 'pbot-sub', 'marcou: ' + e.marcados.map(function (m) { return m.nome || fone(m.fone); }).join(', ')));
+    }
+    if (e.motivo === 'SIMULADO') d.appendChild(el('div', 'pbot-para-sim', 'simulado: saiu para o número de teste'));
+    return d;
+  }
+  var envioPedido = 0;   // descarta a resposta de um pedido antigo (cliques rápidos na paginação)
   function eventos() {
-    var cor = { ok: '#16a34a', falha: '#dc2626', ignorado: '#64748b' };
-    tabela($('pbot-eventos'), ['Quando', 'Base', 'Tipo', 'Status', 'Motivo', 'Protocolo', 'Mensagem'],
-      arr(dados.ultimos).map(function (e) { return [e.em, e.empresa, e.tipo, pill(e.status, cor[e.status]), e.motivo, e.protocolo, e.texto]; }), 'Nenhum envio registrado.');
+    var t = $('pbot-eventos'); if (!t) return;
+    var cor = { ok: '#16a34a', falha: '#dc2626', ignorado: '#64748b', erro: '#dc2626' };
+    var e = estadoPag(t.id), n = ++envioPedido;
+    var cab = ['Quando', 'Base', 'Tipo', 'Status', 'Enviado para', 'Motivo', 'Protocolo', 'Mensagem'];
+    var falhou = function (msg) { tabela(t, cab, [], msg); rodapePag(t, 0); };
+    return fetch(API + '?acao=envios&pag=' + e.pag + '&por=' + e.por, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, erro: 'Resposta inválida do servidor (HTTP ' + r.status + ').' }; }); })
+      .then(function (j) {
+        if (n !== envioPedido) return;
+        if (!j || !j.ok) { falhou((j && j.erro) || 'Não foi possível ler os envios.'); return; }
+        e.pag = j.pag;
+        tabela(t, cab, arr(j.itens).map(function (x) { return [x.em, x.empresa, x.tipo, pill(x.status, cor[x.status]), envioPara(x), x.motivo, x.protocolo, x.texto]; }), 'Nenhum envio nos últimos 3 meses.');
+        rodapePag(t, j.total, eventos);
+      })
+      .catch(function (err) { if (n === envioPedido) falhou('Falha de rede: ' + err.message); });
   }
 
   // ---------------------------------------------------------------- mensagens
@@ -985,6 +1068,7 @@
 
   // ---------------------------------------------------------------- 0.4.1: aba Variáveis
   var varEditando = null;   // null = sem formulário; '' = nova; 'nome' = editando
+  var varAbertas = {};      // 0.6.2: nome -> linha expandida (o padrão é recolhida)
   function variaveis() {
     var t = $('pbot-variaveis'); if (!t) return;
     var podeE = pode('mensagens', 'editar'), podeX = pode('mensagens', 'excluir');
@@ -992,7 +1076,7 @@
     barra('pbot-variaveis', 'Nova variável', podeE && !sem040 ? function () { varEditando = ''; formVariavel(); } : null);
     var ret = $('pbot-var-ret');
     if (!ret) { ret = el('div', 'pbot-retorno'); ret.id = 'pbot-var-ret'; t.parentNode.parentNode.insertBefore(ret, t.parentNode); }
-    tabela(t, ['Variável', 'Tipo', 'Valor', 'Descrição', 'Usada em', 'Situação', ''], vars().map(function (v) {
+    tabelaPag(t, ['Variável', 'Tipo', 'Valor', 'Descrição', 'Usada em', 'Situação', ''], vars(), function (v) {
       var sit;
       if (podeE) {
         sit = el('button', 'pbot-sw' + (v.ativo !== false ? ' on' : '')); sit.type = 'button';
@@ -1007,11 +1091,18 @@
           });
         });
       } else sit = v.ativo !== false ? pill('ativa', '#16a34a') : pill('desativada', '#64748b');
-      var nome = el('code', 'pbot-var-nome', '{' + v.nome + '}');
+      var aberta = !!varAbertas[v.nome];
+      var nome = el('button', 'pbot-var-alternar'); nome.type = 'button';
+      nome.setAttribute('aria-expanded', aberta ? 'true' : 'false');
+      nome.title = aberta ? 'Recolher' : 'Expandir';
+      nome.appendChild(el('i', 'ti ' + (aberta ? 'ti-chevron-down' : 'ti-chevron-right')));
+      nome.appendChild(el('code', 'pbot-var-nome', '{' + v.nome + '}'));
       var nVals = Object.keys(v.valores || {}).length;
-      var val = el('div', 'pbot-var-valor', v.tipo === 'shopping'
+      var cheio = v.tipo === 'shopping'
         ? Object.keys(v.valores || {}).map(function (k) { var l = arr(dados.shoppings_lista).filter(function (x) { return x.chave === k; })[0]; return (l ? l.nome : k) + ': ' + v.valores[k]; }).concat(v.valor ? ['(outros): ' + v.valor] : []).join('\n')
-        : v.valor);
+        : v.valor;
+      var val = aberta ? el('div', 'pbot-var-valor', cheio)
+        : el('div', 'pbot-var-resumo', v.tipo === 'shopping' ? nVals + (nVals === 1 ? ' valor' : ' valores') + ' · clique para ver' : facCorta(cheio, 60));
       var tipo = v.tipo === 'shopping' ? pill('por shopping (' + nVals + ')', '#0891b2') : pill('fixo', '#64748b');
       var usos = arr(v.usos).length ? arr(v.usos).map(function (u) { return u.titulo; }).join(', ') : '—';
       var ac = acoesLinha(podeE, podeX, function () { varEditando = v.nome; formVariavel(); }, function (bx) {
@@ -1021,7 +1112,21 @@
         });
       }, '{' + v.nome + '}');
       return [nome, tipo, val, v.descricao || '', usos, sit, ac];
-    }), sem040 ? 'Rode o painelbot/sql/01-mensagens-perguntas.sql da 0.4.0 no banco do bot.' : 'Nenhuma variável. Crie com "Nova variável" e use {nome} no texto das mensagens novas.');
+    }, sem040 ? 'Rode o painelbot/sql/01-mensagens-perguntas.sql da 0.4.0 no banco do bot.' : 'Nenhuma variável. Crie com "Nova variável" e use {nome} no texto das mensagens novas.',
+    function (pagina) {   // a linha inteira expande/recolhe (menos a chave de situação, editar e excluir)
+      var linhas = t.querySelectorAll('tbody tr');
+      pagina.forEach(function (v, i) {
+        linhas[i].className = 'pbot-linha-botao' + (varAbertas[v.nome] ? ' aberta' : '');
+        linhas[i].addEventListener('click', function (ev) {
+          var c = ev.target.closest('button, a, input, select');
+          if (c && !c.classList.contains('pbot-var-alternar')) return;
+          if (!c && window.getSelection && String(window.getSelection())) return;   // selecionando texto para copiar
+          varAbertas[v.nome] = !varAbertas[v.nome];
+          variaveis();
+          if (c) { var b = t.querySelectorAll('.pbot-var-alternar')[i]; if (b) b.focus(); }
+        });
+      });
+    });
     if (varEditando === null) { var f0 = $('pbot-var-form'); if (f0) f0.textContent = ''; }
   }
   // ---- 0.4.2: variáveis do bot
@@ -1034,7 +1139,7 @@
     var podeE = pode('mensagens', 'editar') && !(dados.mensagens && dados.mensagens.colunas040 === false);
     var ret = $('pbot-varbot-ret');
     if (!ret) { ret = el('div', 'pbot-retorno'); ret.id = 'pbot-varbot-ret'; t.parentNode.parentNode.insertBefore(ret, t.parentNode); }
-    tabela(t, ['Variável', 'O que traz', 'Exemplo', 'Usada em', 'Situação', ''], varsBot().map(function (v) {
+    tabelaPag(t, ['Variável', 'O que traz', 'Exemplo', 'Usada em', 'Situação', ''], varsBot(), function (v) {
       var sit;
       if (podeE) {
         sit = el('button', 'pbot-sw' + (v.ativo !== false ? ' on' : '')); sit.type = 'button';
@@ -1071,7 +1176,7 @@
         }
       }
       return [nome, desc, el('code', null, v.exemplo), el('div', 'pbot-var-valor', usos), sit, ac];
-    }), 'Rode o painelbot/sql/01-mensagens-perguntas.sql da 0.4.0 no banco do bot.');
+    }, 'Rode o painelbot/sql/01-mensagens-perguntas.sql da 0.4.0 no banco do bot.');
     if (varBotEditando === null) { var f0 = $('pbot-varbot-form'); if (f0) f0.textContent = ''; }
   }
   function formVarBot() {
@@ -1715,8 +1820,8 @@
   function facItens(f) {
     var ed = pode('fac', 'editar'), ex = pode('fac', 'excluir');
     barra('pbot-fac-itens', 'Novo item', ed ? function () { formFacItem(null); } : null);
-    tabela($('pbot-fac-itens'), ['Ordem', 'Item', 'Palavras', 'Texto enviado', 'PDF', 'Enviados', 'Ativo'].concat(ed || ex ? [''] : []),
-      arr(f.itens).map(function (i) {
+    tabelaPag($('pbot-fac-itens'), ['Ordem', 'Item', 'Palavras', 'Texto enviado', 'PDF', 'Enviados', 'Ativo'].concat(ed || ex ? [''] : []),
+      arr(f.itens), function (i) {
         var at = botao('ico', i.ativo ? 'ti-toggle-right-filled' : 'ti-toggle-left', null, i.ativo ? 'Desativar' : 'Ativar');
         at.style.color = i.ativo ? '#16a34a' : '#64748b'; at.setAttribute('data-ligar', i.id);
         if (ed) at.addEventListener('click', function () {
@@ -1726,7 +1831,7 @@
         var l = [i.ordem, i.titulo, i.palavras.join(', '), facCorta(i.texto, 90), i.arquivo_nome ? i.arquivo_nome + ' · ' + facMB(i.bytes) : pill('só texto', '#64748b'), i.enviados, at];
         if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacItem(i); }, function (x) { excluirEm('fac_item_excluir', { id: i.id }, 'Item "' + i.titulo + '" excluído.', x); }, i.titulo));
         return l;
-      }), 'Nenhum item. Clique em "Novo item" para cadastrar o primeiro manual.');
+      }, 'Nenhum item. Clique em "Novo item" para cadastrar o primeiro manual.');
   }
 
   // ---------------------------------------------------------------- 0.6.1: menus numerados do FAC
@@ -1823,8 +1928,8 @@
     barra('pbot-fac-menus', 'Novo menu', ed && tem ? function () { formFacMenu(null); } : null);
     var dentro = {};   // menus que alguém abre como submenu
     arr(f.menus).forEach(function (m) { if (m.ativo) m.opcoes.forEach(function (o) { if (o.m) dentro[o.m] = true; }); });
-    tabela($('pbot-fac-menus'), ['Ordem', 'Menu', 'Mensagens de gatilho', 'Abertura', 'Opções', 'Ativo'].concat(ed || ex ? [''] : []),
-      arr(f.menus).map(function (m) {
+    tabelaPag($('pbot-fac-menus'), ['Ordem', 'Menu', 'Mensagens de gatilho', 'Abertura', 'Opções', 'Ativo'].concat(ed || ex ? [''] : []),
+      arr(f.menus), function (m) {
         var at = botao('ico', m.ativo ? 'ti-toggle-right-filled' : 'ti-toggle-left', null, m.ativo ? 'Desativar' : 'Ativar');
         at.style.color = m.ativo ? '#16a34a' : '#64748b'; at.setAttribute('data-ligar-menu', m.id);
         if (ed) at.addEventListener('click', function () {
@@ -1845,7 +1950,7 @@
         var l = [m.ordem, m.nome, gat, facCorta(m.texto, 60), ops, at];
         if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacMenu(m); }, function (x) { excluirEm('fac_menu_excluir', { id: m.id }, 'Menu "' + m.nome + '" excluído.', x); }, 'menu ' + m.nome));
         return l;
-      }), tem ? 'Nenhum menu. Clique em "Novo menu" para criar uma lista numerada.' : 'As tabelas de menus ainda não existem no banco do bot: rode o banco/04_fac_menus.sql do whatsapp-ixc 0.6.8.');
+      }, tem ? 'Nenhum menu. Clique em "Novo menu" para criar uma lista numerada.' : 'As tabelas de menus ainda não existem no banco do bot: rode o banco/04_fac_menus.sql do whatsapp-ixc 0.6.8.');
   }
 
   function facLiberados(f) {
@@ -1866,17 +1971,17 @@
       });
       linha.appendChild(nm); linha.appendChild(fn); linha.appendChild(bt); alvo.appendChild(linha); alvo.appendChild(ret);
     }
-    tabela($('pbot-fac-liberados'), ['Nome', 'WhatsApp', 'Liberado por', 'Em'].concat(ex ? [''] : []),
-      arr(f.liberados).map(function (n) {
+    tabelaPag($('pbot-fac-liberados'), ['Nome', 'WhatsApp', 'Liberado por', 'Em'].concat(ex ? [''] : []),
+      arr(f.liberados), function (n) {
         var l = [n.nome || '—', fone(n.fone), n.por, n.em];
         if (ex) l.push(acoesLinha(false, true, null, function (x) { excluirEm('fac_liberado_remover', { fone: n.fone }, fone(n.fone) + ' removido da lista.', x); }, n.nome || fone(n.fone)));
         return l;
-      }), 'Nenhum número liberado. No modo LISTA o FAC atende só os técnicos cadastrados.');
+      }, 'Nenhum número liberado. No modo LISTA o FAC atende só os técnicos cadastrados.');
   }
 
   function facLog(f) {
-    tabela($('pbot-fac-log'), ['Quando', 'Número', 'Item', 'Resultado', 'Motivo', 'Pergunta'],
-      arr(f.log).map(function (e) { return [e.em, fone(e.fone) || e.fone, e.item || '—', pill(e.status, FAC_ST[e.status]), facCorta(e.motivo, 80), facCorta(e.pergunta, 60)]; }),
+    tabelaPag($('pbot-fac-log'), ['Quando', 'Número', 'Item', 'Resultado', 'Motivo', 'Pergunta'],
+      arr(f.log), function (e) { return [e.em, fone(e.fone) || e.fone, e.item || '—', pill(e.status, FAC_ST[e.status]), facCorta(e.motivo, 80), facCorta(e.pergunta, 60)]; },
       'Nenhuma resposta registrada ainda.');
   }
 

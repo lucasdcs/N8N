@@ -21,6 +21,7 @@ function abrir(direitos) {
   const w = dom.window;
   w.fetch = (u, o) => fetch(new URL(u, BASE), o);   // fetch do Node
   w.confirm = () => true;
+  w.localStorage.setItem('pbot.por.pbot-variaveis-bot', '100');   // 0.6.2: paginação; este teste confere a lista inteira
   w.eval(JS);
   w.dispatchEvent(new w.Event('load'));
   return w;
@@ -169,6 +170,8 @@ const item = (w, titulo) => $$(w, '.pbot-msg-item').find(b => b.querySelector('.
   linJ.querySelector('input').value = 'Cacta Holding';
   bt(w, 'Criar variável').click();
   check('criou por shopping', await ate(() => sql("SELECT texto FROM ixc.mensagens WHERE chave='var.dono'") === '{"CACTA:263":"Cacta Holding"}' && /por shopping \(1\)/.test($(w, '#pbot-variaveis').textContent)));
+  check('recolhida por padrão', !/Jockey Plaza: Cacta Holding/.test($(w, '#pbot-variaveis').textContent) && /1 valor/.test($(w, '#pbot-variaveis').textContent));   // 0.6.2
+  $$(w, '#pbot-variaveis .pbot-var-alternar').find(b => b.textContent === '{dono}').click();
   check('tabela mostra o valor do shopping', /Jockey Plaza: Cacta Holding/.test($(w, '#pbot-variaveis').textContent));
   bt(w, 'Nova mensagem').click();
   { let [n4] = $$(w, '#pbot-msg-ed input.form-control'); let [f4, t4] = $$(w, '#pbot-msg-ed textarea');
