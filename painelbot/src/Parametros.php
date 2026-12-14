@@ -22,6 +22,7 @@ final class Parametros
         'planta_ativo'          => ['simnao', 'Manda a planta da loja no lembrete'],
         'fac_modo'              => ['facmodo', 'FAC no WhatsApp: quem pode ser atendido (NENHUM, EU, LISTA ou TODOS)'],
         'fac_max_hora'          => ['int', 'FAC: máximo de respostas por número por hora (0 = sem limite)', 0, 60],
+        'fac_menu_min'          => ['int', 'FAC: por quantos minutos o número respondido a um menu é aceito', 1, 120],
         'feriados_ativo'        => ['simnao', 'Feriados param o reaviso'],
         'escala_ler_porto_belo' => ['simnao', 'Porto Belo/Tijucas vem da planilha ESCALAS'],
         'semtec_min'            => ['int', 'Minutos sem técnico até o 1º aviso', 1, 1440],

@@ -9,6 +9,7 @@ use PDO;
  * Dados no schema ixc do bot (tabelas criadas pelo whatsapp-ixc 03_fac.sql). Direitos conferidos em front/acao.php.
  * O PDF chega em base64 dentro do JSON (sem upload multipart: não depende do limite de upload do PHP).
  * Toda gravação vai para ixc.painel_auditoria.
+ * 0.6.1 — Menus numerados (tabelas do whatsapp-ixc 04_fac_menus.sql). Uma mesma palavra/gatilho fica em um só lugar.
  */
 final class Fac
 {
@@ -17,6 +18,10 @@ final class Fac
     public const MAX_TEXTO = 3000;
     public const MAX_LEGENDA = 1000;              // legenda de mídia no WhatsApp (CHECK da tabela)
     public const MAX_PALAVRAS = 15;
+    public const MAX_GATILHOS = 30;               // 0.6.1 (o menu inicial já vem com 18)
+    public const MAX_OPCOES = 20;
+    public const MAX_ABERTURA = 1000;
+    public const MAX_ROTULO = 60;
 
     public function __construct(private Bot $bot, private string $quem)
     {
@@ -67,6 +72,32 @@ final class Fac
      */
     public static function validarPalavras(array|string $entrada): array
     {
+        [$dig, $norm] = self::separar($entrada, 'Palavra', 'a');
+        if ($dig === []) {
+            throw new ErroDeUso('Informe pelo menos uma palavra-chave (como a pessoa escreve: ax2s, tp-link…).');
+        }
+        if (count($dig) > self::MAX_PALAVRAS) {
+            throw new ErroDeUso('No máximo ' . self::MAX_PALAVRAS . ' palavras-chave por item.');
+        }
+        return [$dig, $norm];
+    }
+
+    /**
+     * Gatilhos de um menu: mesma regra das palavras, mas pode ficar vazio (menu que só abre como submenu).
+     * @param list<string>|string $entrada @return array{0:list<string>,1:list<string>}
+     */
+    public static function validarGatilhos(array|string $entrada): array
+    {
+        [$dig, $norm] = self::separar($entrada, 'Gatilho', 'o');
+        if (count($dig) > self::MAX_GATILHOS) {
+            throw new ErroDeUso('No máximo ' . self::MAX_GATILHOS . ' mensagens de gatilho por menu.');
+        }
+        return [$dig, $norm];
+    }
+
+    /** @param list<string>|string $entrada @return array{0:list<string>,1:list<string>} */
+    private static function separar(array|string $entrada, string $nome, string $g): array
+    {
         $l = is_array($entrada) ? $entrada : (preg_split('/[,;\n]+/', $entrada) ?: []);
         $dig = [];
         $norm = [];
@@ -77,23 +108,23 @@ final class Fac
             }
             $n = self::normPalavra($x);
             if (mb_strlen($n) < 3) {
-                throw new ErroDeUso('Palavra "' . $x . '" curta demais: use pelo menos 3 letras ou números (evita responder conversa à toa).');
+                throw new ErroDeUso($nome . ' "' . $x . '" curt' . $g . ' demais: use pelo menos 3 letras ou números (evita responder conversa à toa).');
             }
             if (mb_strlen($n) > 40 || substr_count($n, ' ') >= 6) {
-                throw new ErroDeUso('Palavra "' . $x . '" longa demais (até 40 caracteres e 6 palavras).');
+                throw new ErroDeUso($nome . ' "' . $x . '" long' . $g . ' demais (até 40 caracteres e 6 palavras).');
             }
             if (!isset($norm[$n])) {
                 $norm[$n] = true;
                 $dig[] = mb_substr($x, 0, 60);
             }
         }
-        if ($dig === []) {
-            throw new ErroDeUso('Informe pelo menos uma palavra-chave (como a pessoa escreve: ax2s, tp-link…).');
-        }
-        if (count($dig) > self::MAX_PALAVRAS) {
-            throw new ErroDeUso('No máximo ' . self::MAX_PALAVRAS . ' palavras-chave por item.');
-        }
         return [$dig, array_map('strval', array_keys($norm))];
+    }
+
+    /** A frase contém a palavra inteira? (é como o bot procura dentro da mensagem) */
+    private static function contem(string $frase, string $palavra): bool
+    {
+        return str_contains(' ' . $frase . ' ', ' ' . $palavra . ' ');
     }
 
     /** Nome do arquivo seguro para o WhatsApp e para o banco. */
@@ -141,6 +172,46 @@ final class Fac
         return (bool) $this->um("SELECT to_regclass('ixc.fac_artigos') IS NOT NULL AND to_regclass('ixc.fac_liberados') IS NOT NULL AND to_regclass('ixc.fac_log') IS NOT NULL");
     }
 
+    /** 0.6.1: as tabelas de menus vêm do whatsapp-ixc 04_fac_menus.sql (pode ainda não ter rodado). */
+    public function temMenus(): bool
+    {
+        return (bool) $this->um("SELECT to_regclass('ixc.fac_menus') IS NOT NULL AND to_regclass('ixc.fac_opcoes') IS NOT NULL");
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function menus(): array
+    {
+        $menus = [];
+        foreach ($this->pdo()->query("SELECT id, nome, gatilhos, texto, ativo, ordem, coalesce(atualizado_por, criado_por, '') AS por, to_char(atualizado, 'DD/MM/YYYY HH24:MI') AS em
+                                        FROM ixc.fac_menus ORDER BY ordem, id")->fetchAll() as $m) {
+            $m['id'] = (int) $m['id'];
+            $m['ordem'] = (int) $m['ordem'];
+            $m['ativo'] = (bool) $m['ativo'];
+            $m['gatilhos'] = self::pgLista((string) $m['gatilhos']);
+            $m['opcoes'] = [];
+            $menus[$m['id']] = $m;
+        }
+        foreach ($this->pdo()->query('SELECT menu_id, artigo_id, submenu_id, coalesce(rotulo, \'\') AS rotulo FROM ixc.fac_opcoes ORDER BY menu_id, ordem, id')->fetchAll() as $o) {
+            if (isset($menus[(int) $o['menu_id']])) {
+                $menus[(int) $o['menu_id']]['opcoes'][] = ['a' => $o['artigo_id'] === null ? null : (int) $o['artigo_id'],
+                    'm' => $o['submenu_id'] === null ? null : (int) $o['submenu_id'], 'rotulo' => (string) $o['rotulo']];
+            }
+        }
+        return array_values($menus);
+    }
+
+    /** Nomes dos menus que têm uma opção apontando para o item ('a') ou para o menu ('m'). @return list<string> */
+    public function usadoEm(string $tipo, int $id): array
+    {
+        if (!$this->temMenus()) {
+            return [];
+        }
+        $col = $tipo === 'm' ? 'submenu_id' : 'artigo_id';
+        $st = $this->pdo()->prepare("SELECT m.nome FROM ixc.fac_menus m WHERE EXISTS (SELECT 1 FROM ixc.fac_opcoes o WHERE o.menu_id = m.id AND o.$col = ?) ORDER BY m.ordem, m.id");
+        $st->execute([$id]);
+        return array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+
     /** @return array<string,mixed> */
     public function dados(): array
     {
@@ -168,13 +239,16 @@ final class Fac
             $par[$r['chave']] = (string) $r['valor'];
         }
         $resumo = $this->pdo()->query("SELECT count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status = 'enviado') AS enviados24,
-                                              count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status <> 'enviado') AS outros24 FROM ixc.fac_log")->fetch();
+                                              count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status = 'menu') AS menus24,
+                                              count(*) FILTER (WHERE ts > now() - interval '24 hours' AND status NOT IN ('enviado', 'menu')) AS outros24 FROM ixc.fac_log")->fetch();
         return [
             'instalado' => true,
             'modo' => strtoupper($par['fac_modo'] ?? 'NENHUM'),
             'modo_existe' => array_key_exists('fac_modo', $par),
             'max_hora' => (int) ($par['fac_max_hora'] ?? 6),
             'itens' => $itens,
+            'menus' => $this->temMenus() ? $this->menus() : null,
+            'menus24' => (int) $resumo['menus24'],
             'liberados' => $lib,
             'log' => $log,
             'enviados24' => (int) $resumo['enviados24'],
@@ -251,6 +325,7 @@ final class Fac
         if ($outro !== false) {
             throw new ErroDeUso('Alguma palavra já é do item "' . $outro . '". Cada palavra-chave fica em um só item (senão o bot não sabe qual mandar).');
         }
+        $this->conferirComMenus($dig, $norm);
 
         $resumo = fn(string $t, array $p, string $arq, bool $a) => $t . ' | ' . implode(', ', $p) . ' | ' . ($arq !== '' ? $arq : 'sem PDF') . ' | ' . ($a ? 'ativo' : 'inativo');
         $id = (int) $this->emTransacao(function (PDO $pdo) use ($id, $atual, $titulo, $dig, $norm, $texto, $ordem, $ativo, $novoPdf, $remover, $resumo) {
@@ -311,6 +386,219 @@ final class Fac
             $this->op()->registrar('fac_item', 'fac:' . $id, (string) $t, '(excluído)');
         });
         return (string) $t;
+    }
+
+    // ---------------------------------------------------------------- menus numerados (0.6.1)
+
+    /** O bot procura a palavra do item ANTES do gatilho: uma palavra igual (ou dentro) de um gatilho tomaria o lugar do menu. */
+    private function conferirComMenus(array $dig, array $norm): void
+    {
+        if (!$this->temMenus()) {
+            return;
+        }
+        foreach ($this->pdo()->query('SELECT nome, gatilhos, gatilhos_norm FROM ixc.fac_menus ORDER BY ordem, id')->fetchAll() as $m) {
+            $gd = self::pgLista((string) $m['gatilhos']);
+            foreach (self::pgLista((string) $m['gatilhos_norm']) as $i => $g) {
+                foreach ($norm as $k => $p) {
+                    if ($g === $p) {
+                        throw new ErroDeUso('"' . $dig[$k] . '" já é gatilho do menu "' . $m['nome'] . '". A mesma palavra fica em um só lugar: tire de lá ou use outra aqui.');
+                    }
+                    if (self::contem($g, $p)) {
+                        throw new ErroDeUso('"' . $dig[$k] . '" aparece dentro do gatilho "' . ($gd[$i] ?? $g) . '" do menu "' . $m['nome'] . '": o bot mandaria este item no lugar do menu. Use outra palavra.');
+                    }
+                }
+            }
+        }
+    }
+
+    private function conferirGatilhos(int $id, array $dig, array $norm): void
+    {
+        if ($norm === []) {
+            return;
+        }
+        $st = $this->pdo()->prepare('SELECT nome, gatilhos_norm FROM ixc.fac_menus WHERE id <> ? ORDER BY ordem, id');
+        $st->execute([$id]);
+        foreach ($st->fetchAll() as $m) {
+            $deles = self::pgLista((string) $m['gatilhos_norm']);
+            foreach ($norm as $k => $g) {
+                if (in_array($g, $deles, true)) {
+                    throw new ErroDeUso('"' . $dig[$k] . '" já é gatilho do menu "' . $m['nome'] . '". Cada gatilho fica em um só lugar.');
+                }
+            }
+        }
+        foreach ($this->pdo()->query('SELECT titulo, palavras_norm FROM ixc.fac_artigos ORDER BY ordem, id')->fetchAll() as $a) {
+            foreach (self::pgLista((string) $a['palavras_norm']) as $p) {
+                foreach ($norm as $k => $g) {
+                    if ($g === $p) {
+                        throw new ErroDeUso('"' . $dig[$k] . '" já é palavra do item "' . $a['titulo'] . '". A mesma palavra fica em um só lugar.');
+                    }
+                    if (self::contem($g, $p)) {
+                        throw new ErroDeUso('O gatilho "' . $dig[$k] . '" nunca abriria o menu: ele contém "' . $p . '", palavra do item "' . $a['titulo'] . '", e o bot manda o item direto.');
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * @return list<array{a:?int,m:?int,rotulo:string,nome:string}> opções conferidas, na ordem recebida
+     */
+    private function lerOpcoes(int $id, mixed $entrada): array
+    {
+        if (!is_array($entrada) || $entrada === []) {
+            throw new ErroDeUso('Acrescente pelo menos uma opção ao menu.');
+        }
+        if (count($entrada) > self::MAX_OPCOES) {
+            throw new ErroDeUso('No máximo ' . self::MAX_OPCOES . ' opções por menu (use submenus).');
+        }
+        $itens = $this->pdo()->query('SELECT id, titulo FROM ixc.fac_artigos')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $menus = $this->pdo()->query('SELECT id, nome FROM ixc.fac_menus')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $out = [];
+        $vistos = [];
+        foreach (array_values($entrada) as $n => $o) {
+            $num = $n + 1;
+            $a = is_array($o) ? (int) ($o['a'] ?? 0) : 0;
+            $m = is_array($o) ? (int) ($o['m'] ?? 0) : 0;
+            if (($a > 0) === ($m > 0)) {
+                throw new ErroDeUso('Opção ' . $num . ': escolha o item ou o submenu que ela abre.');
+            }
+            if ($a > 0 && !isset($itens[$a])) {
+                throw new ErroDeUso('Opção ' . $num . ': o item não existe mais. Recarregue a página.');
+            }
+            if ($m > 0 && $m === $id) {
+                throw new ErroDeUso('Opção ' . $num . ': o menu não pode abrir ele mesmo.');
+            }
+            if ($m > 0 && !isset($menus[$m])) {
+                throw new ErroDeUso('Opção ' . $num . ': o submenu não existe mais. Recarregue a página.');
+            }
+            $nome = (string) ($a > 0 ? $itens[$a] : $menus[$m]);
+            $chave = ($a > 0 ? 'a' . $a : 'm' . $m);
+            if (isset($vistos[$chave])) {
+                throw new ErroDeUso('"' . $nome . '" aparece duas vezes (opções ' . $vistos[$chave] . ' e ' . $num . ').');
+            }
+            $vistos[$chave] = $num;
+            $rot = trim(preg_replace('/\s+/u', ' ', (string) ($o['rotulo'] ?? '')) ?? '');
+            if (mb_strlen($rot) > self::MAX_ROTULO) {
+                throw new ErroDeUso('Opção ' . $num . ': o texto da opção cabe até ' . self::MAX_ROTULO . ' caracteres.');
+            }
+            $out[] = ['a' => $a > 0 ? $a : null, 'm' => $m > 0 ? $m : null, 'rotulo' => $rot, 'nome' => $nome];
+        }
+        return $out;
+    }
+
+    /** Linha curta para a auditoria. */
+    private function resumoMenu(int $id): string
+    {
+        $st = $this->pdo()->prepare('SELECT nome, gatilhos, ativo FROM ixc.fac_menus WHERE id = ?');
+        $st->execute([$id]);
+        $m = $st->fetch();
+        $st = $this->pdo()->prepare('SELECT coalesce(nullif(o.rotulo, \'\'), a.titulo, s.nome) FROM ixc.fac_opcoes o
+                                       LEFT JOIN ixc.fac_artigos a ON a.id = o.artigo_id LEFT JOIN ixc.fac_menus s ON s.id = o.submenu_id
+                                      WHERE o.menu_id = ? ORDER BY o.ordem, o.id');
+        $st->execute([$id]);
+        $ops = [];
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $i => $r) {
+            $ops[] = ($i + 1) . ' ' . $r;
+        }
+        $g = self::pgLista((string) $m['gatilhos']);
+        return mb_substr($m['nome'] . ' | ' . ($g ? implode(', ', $g) : 'sem gatilho') . ' | ' . implode(' · ', $ops) . ' | ' . ((bool) $m['ativo'] ? 'ativo' : 'inativo'), 0, 600);
+    }
+
+    private function exigirMenus(): void
+    {
+        if (!$this->temMenus()) {
+            throw new ErroDeUso('As tabelas de menus ainda não existem: rode o banco/04_fac_menus.sql do whatsapp-ixc 0.6.8.');
+        }
+    }
+
+    /**
+     * Cria (id 0) ou altera um menu. $d: id, nome, gatilhos, texto, ativo, ordem, opcoes [{a|m, rotulo}].
+     * @param array<string,mixed> $d @return array{id:int,novo:bool}
+     */
+    public function salvarMenu(array $d): array
+    {
+        $this->exigirMenus();
+        $id = (int) ($d['id'] ?? 0);
+        if ($id > 0 && $this->um('SELECT id FROM ixc.fac_menus WHERE id = ?', [$id]) === false) {
+            throw new ErroDeUso('Menu não encontrado (pode ter sido excluído). Recarregue a página.');
+        }
+        $nome = trim(preg_replace('/\s+/u', ' ', (string) ($d['nome'] ?? '')) ?? '');
+        if ($nome === '' || mb_strlen($nome) > 80) {
+            throw new ErroDeUso('Nome do menu: obrigatório, até 80 caracteres.');
+        }
+        $st = $this->pdo()->prepare('SELECT nome FROM ixc.fac_menus WHERE id <> ? AND lower(nome) = lower(?)');
+        $st->execute([$id, $nome]);
+        if ($st->fetchColumn() !== false) {
+            throw new ErroDeUso('Já existe um menu com o nome "' . $nome . '".');
+        }
+        [$dig, $norm] = self::validarGatilhos($d['gatilhos'] ?? '');
+        $texto = trim(str_replace(["\r\n", "\r"], "\n", (string) ($d['texto'] ?? '')));
+        if ($texto === '') {
+            throw new ErroDeUso('Texto de abertura: obrigatório (ex.: 🤖 FAC: Qual equipamento?).');
+        }
+        if (mb_strlen($texto) > self::MAX_ABERTURA) {
+            throw new ErroDeUso('Texto de abertura longo demais (até ' . self::MAX_ABERTURA . ' caracteres).');
+        }
+        $ordem = max(0, min(999, (int) ($d['ordem'] ?? 0)));
+        $ativo = !empty($d['ativo']);
+        $this->conferirGatilhos($id, $dig, $norm);
+        $ops = $this->lerOpcoes($id, $d['opcoes'] ?? null);
+
+        $novo = $id === 0;
+        $id = (int) $this->emTransacao(function (PDO $pdo) use ($id, $nome, $dig, $norm, $texto, $ordem, $ativo, $ops) {
+            $antes = $id > 0 ? $this->resumoMenu($id) : null;
+            if ($id > 0) {
+                $pdo->prepare('UPDATE ixc.fac_menus SET nome = ?, gatilhos = ?::text[], gatilhos_norm = ?::text[], texto = ?, ordem = ?, ativo = ?, atualizado_por = ?, atualizado = now() WHERE id = ?')
+                    ->execute([$nome, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $id]);
+                $pdo->prepare('DELETE FROM ixc.fac_opcoes WHERE menu_id = ?')->execute([$id]);
+            } else {
+                $st = $pdo->prepare('INSERT INTO ixc.fac_menus (nome, gatilhos, gatilhos_norm, texto, ordem, ativo, criado_por, atualizado_por) VALUES (?, ?::text[], ?::text[], ?, ?, ?, ?, ?) RETURNING id');
+                $st->execute([$nome, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $this->quem]);
+                $id = (int) $st->fetchColumn();
+            }
+            $st = $pdo->prepare('INSERT INTO ixc.fac_opcoes (menu_id, ordem, rotulo, artigo_id, submenu_id) VALUES (?, ?, ?, ?, ?)');
+            foreach ($ops as $i => $o) {
+                $st->execute([$id, $i + 1, $o['rotulo'] === '' ? null : $o['rotulo'], $o['a'], $o['m']]);
+            }
+            $this->op()->registrar('fac_menu', 'fac-menu:' . $id, $antes, $this->resumoMenu($id));
+            return $id;
+        });
+        return ['id' => $id, 'novo' => $novo];
+    }
+
+    public function ligarMenu(int $id, bool $ativo): void
+    {
+        $this->exigirMenus();
+        $st = $this->pdo()->prepare('SELECT nome, ativo FROM ixc.fac_menus WHERE id = ?');
+        $st->execute([$id]);
+        $m = $st->fetch();
+        if (!$m) {
+            throw new ErroDeUso('Menu não encontrado (pode ter sido excluído). Recarregue a página.');
+        }
+        if ((bool) $m['ativo'] === $ativo) {
+            return;
+        }
+        $this->emTransacao(function (PDO $pdo) use ($id, $ativo, $m) {
+            $pdo->prepare('UPDATE ixc.fac_menus SET ativo = ?, atualizado_por = ?, atualizado = now() WHERE id = ?')->execute([$ativo ? 'true' : 'false', $this->quem, $id]);
+            $this->op()->registrar('fac_menu', 'fac-menu:' . $id, $m['nome'] . ($ativo ? ' inativo' : ' ativo'), $m['nome'] . ($ativo ? ' ativo' : ' inativo'));
+        });
+    }
+
+    /** @return array{nome:string,saiu_de:list<string>} */
+    public function excluirMenu(int $id): array
+    {
+        $this->exigirMenus();
+        $nome = $this->um('SELECT nome FROM ixc.fac_menus WHERE id = ?', [$id]);
+        if ($nome === false) {
+            throw new ErroDeUso('Menu não encontrado (já excluído?).');
+        }
+        $pais = $this->usadoEm('m', $id);
+        $this->emTransacao(function (PDO $pdo) use ($id) {
+            $antes = $this->resumoMenu($id);
+            $pdo->prepare('DELETE FROM ixc.fac_menus WHERE id = ?')->execute([$id]);   // as opções saem em cascata
+            $this->op()->registrar('fac_menu', 'fac-menu:' . $id, $antes, '(excluído)');
+        });
+        return ['nome' => (string) $nome, 'saiu_de' => $pais];
     }
 
     // ---------------------------------------------------------------- números liberados e modo

@@ -1278,6 +1278,10 @@
           rm = el('label', 'pbot-multi-it'); var rc = el('input'); rc.type = 'checkbox'; rc.addEventListener('change', function () { inp._st.remover = rc.checked; if (rc.checked) { fi.value = ''; inp._st.pdf = null; } });
           rm.appendChild(rc); rm.appendChild(document.createTextNode(' remover o PDF atual (o bot passa a mandar só o texto)')); inp.appendChild(rm);
         }
+      } else if (c.tipo === 'opcoes') {
+        inp = editorOpcoes(c, v || [], grade);   // 0.6.1 (menus do FAC)
+      } else if (c.tipo === 'lista' && c.linhas) {
+        inp = el('textarea', 'form-control'); inp.rows = c.linhas; inp.value = v || '';
       } else if (c.tipo === 'textarea') {
         inp = el('textarea', 'form-control'); inp.rows = c.linhas || 2; inp.value = v || '';
         if (c.max) {
@@ -1313,6 +1317,7 @@
         if (c.tipo === 'multi') o[k] = Array.prototype.filter.call(inp.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
         else if (c.tipo === 'horarios') { o[k] = {}; Array.prototype.forEach.call(inp.querySelectorAll('input'), function (x) { o[k][x.getAttribute('data-dia')] = x.value.trim(); }); }
         else if (c.tipo === 'pdf') o[k] = { pdf: inp._st.pdf, remover: inp._st.remover };
+        else if (c.tipo === 'opcoes') o[k] = inp._ler();
         else if (c.tipo === 'check') o[k] = inp.querySelector('input').checked;
         else if (c.tipo === 'lista') o[k] = inp.value.split(/[,;\n]/).map(function (x) { return x.trim(); }).filter(Boolean);
         else o[k] = inp.value.trim();
@@ -1632,7 +1637,7 @@
   var FAC_MODOS = [['NENHUM', 'Desligado', 'não responde ninguém'], ['EU', 'Só eu', 'responde só a conversa do próprio número (a 2121)'],
     ['LISTA', 'Lista', 'técnicos cadastrados + números liberados abaixo'], ['TODOS', 'Todos', 'qualquer pessoa que escrever para o número']];
   var FAC_COR = { NENHUM: '#64748b', EU: '#2563eb', LISTA: '#16a34a', TODOS: '#d97706' };
-  var FAC_ST = { enviado: '#16a34a', falha: '#dc2626', limite: '#d97706', 'sem telefone': '#64748b' };
+  var FAC_ST = { enviado: '#16a34a', menu: '#2563eb', falha: '#dc2626', limite: '#d97706', 'sem telefone': '#64748b' };
   function facCorta(t, n) { t = String(t || '').replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
   function facMB(b) { return (b / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
 
@@ -1643,6 +1648,7 @@
     var h = el('div', 'pbot-card-cab'); h.appendChild(el('i', 'ti ti-headset'));
     var tt = el('div'); tt.appendChild(el('b', null, 'Quem o FAC atende')); tt.appendChild(el('div', 'pbot-sub', 'parâmetros fac_modo e fac_max_hora · workflow "07 FAC" do whatsapp-ixc')); h.appendChild(tt); c.appendChild(h);
     var st = el('div', 'pbot-chips'); st.appendChild(pill(f.modo === 'NENHUM' ? 'DESLIGADO' : f.modo, FAC_COR[f.modo])); st.appendChild(pill(f.enviados24 + ' respostas nas últimas 24 h', '#16a34a'));
+    if (f.menus24) st.appendChild(pill(f.menus24 + (f.menus24 === 1 ? ' menu enviado' : ' menus enviados'), '#2563eb'));
     if (f.outros24) st.appendChild(pill(f.outros24 + ' sem envio (limite/falha)', '#d97706'));
     c.appendChild(st);
     var atual = FAC_MODOS.filter(function (m) { return m[0] === f.modo; })[0];
@@ -1691,7 +1697,7 @@
         dica: 'É este texto que a pessoa recebe — curto, não o passo a passo (esse fica no PDF). Sem PDF pode ter até 3000 caracteres.' },
       { k: 'palavras', rot: 'Palavras que acionam (separadas por vírgula)', tipo: 'lista', largo: true,
         dica: 'Como a pessoa escreve: ax2s, tp-link, huawei. Sem acento nem maiúscula; mínimo 3 letras. Cada palavra fica em um só item.' },
-      { k: 'ordem', rot: 'Ordem no menu', tipo: 'num', dica: 'Quando a pessoa pede "manual" sem dizer o modelo, o bot lista os itens nesta ordem.' },
+      { k: 'ordem', rot: 'Ordem na lista de itens', tipo: 'num', dica: 'A ordem dentro de um menu é definida no próprio menu (área Menus, abaixo).' },
       { k: 'ativo', rot: 'Ativo', tipo: 'check', texto: 'o bot pode mandar este item' },
     ], novo ? { titulo: '', texto: '', palavras: '', ordem: (f.itens.length ? Math.max.apply(null, f.itens.map(function (x) { return x.ordem; })) + 1 : 1), ativo: true, arquivo: null }
       : { titulo: i.titulo, texto: i.texto, palavras: i.palavras.join(', '), ordem: i.ordem, ativo: i.ativo, arquivo: i.arquivo_nome ? { nome: i.arquivo_nome, bytes: i.bytes } : null },
@@ -1699,7 +1705,10 @@
       var a = d.arquivo || {};
       var corpo = { id: novo ? 0 : i.id, titulo: d.titulo, texto: d.texto, palavras: d.palavras, ordem: d.ordem, ativo: d.ativo, remover_pdf: !!a.remover };
       if (a.pdf) corpo.pdf = a.pdf;
-      return post('fac_item_salvar', { dados: corpo }).then(function (j) { if (j.ok) j.msg = 'Item "' + d.titulo + '" ' + (novo ? 'criado.' : 'salvo.') + ' O bot usa na próxima mensagem.'; return j; });
+      return post('fac_item_salvar', { dados: corpo }).then(function (j) {
+        if (j.ok) j.msg = 'Item "' + d.titulo + '" ' + (novo ? 'criado.' : 'salvo.') + ' O bot usa na próxima mensagem.' + (novo && f.menus ? ' Para ele aparecer numa lista numerada, acrescente-o em um menu.' : '');
+        return j;
+      });
     });
   }
 
@@ -1718,6 +1727,125 @@
         if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacItem(i); }, function (x) { excluirEm('fac_item_excluir', { id: i.id }, 'Item "' + i.titulo + '" excluído.', x); }, i.titulo));
         return l;
       }), 'Nenhum item. Clique em "Novo item" para cadastrar o primeiro manual.');
+  }
+
+  // ---------------------------------------------------------------- 0.6.1: menus numerados do FAC
+  function facAlvo(o) {
+    var f = dados.fac;
+    var l = o.a ? arr(f.itens) : arr(f.menus), id = o.a || o.m;
+    var x = l.filter(function (i) { return i.id === id; })[0];
+    return x ? { nome: o.a ? x.titulo : x.nome, ativo: x.ativo, menu: !o.a } : null;
+  }
+
+  /** Campo "opções" do formulário: linhas ordenadas (destino + texto opcional) e a prévia da mensagem. */
+  function editorOpcoes(c, valor, grade) {
+    var f = dados.fac;
+    var cx = el('div', 'pbot-opcoes'), lista = el('div', 'pbot-opcoes-lista'), previa = el('div', 'pbot-previa');
+    var mais = botao('', 'ti-plus', 'Acrescentar opção');
+    function nomeDe(v) { if (!v) return null; var o = {}; o[v.charAt(0)] = +v.slice(2); return facAlvo(o); }
+    function linhasOp() { return Array.prototype.slice.call(lista.children); }
+    function atualizar() {
+      var ls = linhasOp(), n = 0, txt = [];
+      ls.forEach(function (r, i) {
+        var s = r.querySelector('select'), t = r.querySelector('input'), alvo = nomeDe(s.value);
+        r.querySelector('.pbot-opcao-n').textContent = (i + 1) + '.';
+        t.placeholder = alvo ? alvo.nome : 'texto da opção';
+        r.querySelector('[data-sobe]').disabled = i === 0;
+        r.querySelector('[data-desce]').disabled = i === ls.length - 1;
+        if (alvo && alvo.ativo) { n++; txt.push(n + ' - ' + (t.value.trim() || alvo.nome)); }
+      });
+      var campo = grade.querySelector('[data-k="texto"] textarea'), abre = campo ? campo.value.trim() : '';
+      if (abre && abre.indexOf('🤖') !== 0) abre = '🤖 FAC: ' + abre;
+      previa.textContent = txt.length ? (abre ? abre + '\n' : '') + txt.join('\n') + '\nResponda com o número.' : 'Sem opção ativa: o bot não responde nada.';
+      mais.disabled = ls.length >= 20;
+    }
+    function linha(o) {
+      var r = el('div', 'pbot-opcao');
+      r.appendChild(el('span', 'pbot-opcao-n'));
+      var s = el('select', 'form-select form-select-sm');
+      var vazio = el('option', null, '— o que esta opção abre —'); vazio.value = ''; s.appendChild(vazio);
+      var grupo = function (rot, itens, p, nome) {
+        if (!itens.length) return;
+        var g = el('optgroup'); g.label = rot;
+        itens.forEach(function (i) { var op = el('option', null, i[nome] + (i.ativo ? '' : ' (desativado)')); op.value = p + ':' + i.id; g.appendChild(op); });
+        s.appendChild(g);
+      };
+      grupo('Itens (texto e PDF)', arr(f.itens), 'a', 'titulo');
+      grupo('Outro menu', arr(f.menus).filter(function (m) { return m.id !== c.menu_id; }), 'm', 'nome');
+      s.value = o.a ? 'a:' + o.a : (o.m ? 'm:' + o.m : '');
+      var t = el('input', 'form-control form-control-sm'); t.value = o.rotulo || ''; t.maxLength = 60; t.title = 'Texto que aparece na lista (vazio = nome do item ou do menu)';
+      var sobe = botao('ico', 'ti-arrow-up', null, 'Subir'), desce = botao('ico', 'ti-arrow-down', null, 'Descer'), tira = botao('ico perigo', 'ti-x', null, 'Tirar do menu');
+      sobe.setAttribute('data-sobe', '1'); desce.setAttribute('data-desce', '1'); tira.setAttribute('data-tira', '1');
+      sobe.addEventListener('click', function () { if (r.previousSibling) lista.insertBefore(r, r.previousSibling); atualizar(); });
+      desce.addEventListener('click', function () { if (r.nextSibling) lista.insertBefore(r.nextSibling, r); atualizar(); });
+      tira.addEventListener('click', function () { r.remove(); atualizar(); });
+      s.addEventListener('change', atualizar); t.addEventListener('input', atualizar);
+      r.appendChild(s); r.appendChild(t); r.appendChild(sobe); r.appendChild(desce); r.appendChild(tira);
+      lista.appendChild(r);
+    }
+    (valor.length ? valor : [{}]).forEach(linha);
+    mais.addEventListener('click', function () { linha({}); atualizar(); });
+    cx.appendChild(lista); cx.appendChild(mais);
+    cx.appendChild(el('div', 'pbot-sub', 'Como a pessoa recebe:')); cx.appendChild(previa);
+    var campo = grade.querySelector('[data-k="texto"] textarea'); if (campo) campo.addEventListener('input', atualizar);
+    cx._ler = function () {
+      return linhasOp().map(function (r) {
+        var v = r.querySelector('select').value, o = { rotulo: r.querySelector('input').value.trim() };
+        if (v) o[v.charAt(0)] = +v.slice(2);
+        return o;
+      }).filter(function (o) { return o.a || o.m || o.rotulo; });   // linha em branco não conta
+    };
+    atualizar();
+    return cx;
+  }
+
+  function formFacMenu(m) {
+    var f = dados.fac, novo = !m;
+    return formulario(novo ? 'Novo menu do FAC' : 'Editar menu ' + m.nome, [
+      { k: 'nome', rot: 'Nome do menu', tipo: 'text', largo: true, dica: 'Para vocês, e é o texto da opção quando este menu entra dentro de outro (ex.: Roteadores).' },
+      { k: 'gatilhos', rot: 'Mensagens de gatilho (separadas por vírgula)', tipo: 'lista', linhas: 3, largo: true,
+        dica: 'O que a pessoa escreve para receber este menu: como configurar, roteador. Vale como pedaço da mensagem, sem acento nem maiúscula. Vazio = só abre de dentro de outro menu.' },
+      { k: 'texto', rot: 'Texto de abertura', tipo: 'textarea', linhas: 2, largo: true, max: 1000, dica: 'Vem antes da lista numerada. O bot põe o "Responda com o número." no fim.' },
+      { k: 'opcoes', rot: 'Opções, na ordem', tipo: 'opcoes', largo: true, menu_id: novo ? 0 : m.id },
+      { k: 'ordem', rot: 'Ordem na lista de menus', tipo: 'num' },
+      { k: 'ativo', rot: 'Ativo', tipo: 'check', texto: 'o bot pode mandar este menu' },
+    ], novo ? { nome: '', gatilhos: '', texto: '🤖 FAC: Qual equipamento?', opcoes: [], ordem: (f.menus.length ? Math.max.apply(null, f.menus.map(function (x) { return x.ordem; })) + 1 : 1), ativo: true }
+      : { nome: m.nome, gatilhos: m.gatilhos.join(', '), texto: m.texto, opcoes: m.opcoes, ordem: m.ordem, ativo: m.ativo },
+    function (d) {
+      var corpo = { id: novo ? 0 : m.id, nome: d.nome, gatilhos: d.gatilhos, texto: d.texto, opcoes: d.opcoes, ordem: d.ordem, ativo: d.ativo };
+      return post('fac_menu_salvar', { dados: corpo }).then(function (j) { if (j.ok) j.msg = 'Menu "' + d.nome + '" ' + (novo ? 'criado.' : 'salvo.') + ' O bot usa na próxima mensagem.'; return j; });
+    });
+  }
+
+  function facMenus(f) {
+    if (!$('pbot-fac-menus')) return;
+    var ed = pode('fac', 'editar'), ex = pode('fac', 'excluir'), tem = !!f.menus;
+    barra('pbot-fac-menus', 'Novo menu', ed && tem ? function () { formFacMenu(null); } : null);
+    var dentro = {};   // menus que alguém abre como submenu
+    arr(f.menus).forEach(function (m) { if (m.ativo) m.opcoes.forEach(function (o) { if (o.m) dentro[o.m] = true; }); });
+    tabela($('pbot-fac-menus'), ['Ordem', 'Menu', 'Mensagens de gatilho', 'Abertura', 'Opções', 'Ativo'].concat(ed || ex ? [''] : []),
+      arr(f.menus).map(function (m) {
+        var at = botao('ico', m.ativo ? 'ti-toggle-right-filled' : 'ti-toggle-left', null, m.ativo ? 'Desativar' : 'Ativar');
+        at.style.color = m.ativo ? '#16a34a' : '#64748b'; at.setAttribute('data-ligar-menu', m.id);
+        if (ed) at.addEventListener('click', function () {
+          at.disabled = true;
+          post('fac_menu_ligar', { id: m.id, ativo: !m.ativo }).then(function (j) { if (!j.ok) { avisoTopo(false, j.erro); at.disabled = false; return; } avisoTopo(true, 'Menu "' + m.nome + '" ' + (m.ativo ? 'desativado' : 'ativado') + '.'); carregar(); });
+        }); else at.disabled = true;
+        var gat;
+        if (m.gatilhos.length) { gat = el('span', null, facCorta(m.gatilhos.join(', '), 90)); gat.title = m.gatilhos.join(', '); }
+        else gat = dentro[m.id] ? pill('só dentro de outro menu', '#64748b') : pill('sem gatilho: nunca abre', '#d97706');
+        var ops = el('div', 'pbot-menu-ops'), n = 0;
+        m.opcoes.forEach(function (o) {
+          var a = facAlvo(o); if (!a) return;
+          var nome = (o.rotulo || a.nome) + (a.menu ? ' ▸ menu' : '');
+          if (a.ativo) { n++; ops.appendChild(el('div', null, n + ' - ' + nome)); }
+          else ops.appendChild(el('div', 'pbot-sub', nome + ' (desativado: não aparece)'));
+        });
+        if (!n) ops.appendChild(pill('sem opção ativa: o bot não responde', '#d97706'));
+        var l = [m.ordem, m.nome, gat, facCorta(m.texto, 60), ops, at];
+        if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacMenu(m); }, function (x) { excluirEm('fac_menu_excluir', { id: m.id }, 'Menu "' + m.nome + '" excluído.', x); }, 'menu ' + m.nome));
+        return l;
+      }), tem ? 'Nenhum menu. Clique em "Novo menu" para criar uma lista numerada.' : 'As tabelas de menus ainda não existem no banco do bot: rode o banco/04_fac_menus.sql do whatsapp-ixc 0.6.8.');
   }
 
   function facLiberados(f) {
@@ -1761,7 +1889,7 @@
       av.appendChild(el('div', null, 'As tabelas do FAC ainda não existem no banco do bot. Rode o banco/03_fac.sql do whatsapp-ixc e, depois, o painelbot/sql/02-usuario-painel.sql.'));
       $('pbot-fac-modo').appendChild(av); return;
     }
-    facModoCard(f); facItens(f); facLiberados(f); facLog(f);
+    facModoCard(f); facItens(f); facMenus(f); facLiberados(f); facLog(f);
   }
 
   function render() { aplicarExemplosBot(); operacao(); geral(); shoppings(); tecnicos(); contatos(); msgLista(); variaveis(); variaveisBot(); parametros(); fac(); eventos(); }

@@ -45,6 +45,9 @@
  *   fac_liberar       {fone, nome}                FAC > Editar
  *   fac_liberado_remover {fone}                   FAC > Excluir
  *   fac_modo          {modo, max_hora, confirmar} FAC > Editar (TODOS pede digitar TODOS)
+ *   fac_menu_salvar   {dados:{id,nome,gatilhos,texto,ativo,ordem,opcoes:[{a|m,rotulo}]}}  FAC > Editar   (0.6.1)
+ *   fac_menu_ligar    {id, ativo}                 FAC > Editar
+ *   fac_menu_excluir  {id}                        FAC > Excluir
  */
 
 use GlpiPlugin\Painelbot\Bot;
@@ -116,6 +119,9 @@ $exige = [
     'fac_liberar'         => [Direito::FAC, UPDATE],
     'fac_liberado_remover' => [Direito::FAC, DELETE],
     'fac_modo'            => [Direito::FAC, UPDATE],
+    'fac_menu_salvar'     => [Direito::FAC, UPDATE],
+    'fac_menu_ligar'      => [Direito::FAC, UPDATE],
+    'fac_menu_excluir'    => [Direito::FAC, DELETE],
 ];
 if (!isset($exige[$acao])) {
     $saida(['ok' => false, 'erro' => 'Ação desconhecida.'], 400);
@@ -203,7 +209,17 @@ try {
         })(),
         'fac_item_salvar'     => ['fac' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->salvarItem(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [])],
         'fac_item_ligar'      => (function () use ($quem, $id, $corpo) { (new Fac(new Bot(), mb_substr($quem, 0, 100)))->ligarItem($id, !empty($corpo['ativo'])); return ['id' => $id]; })(),
-        'fac_item_excluir'    => ['titulo' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->excluirItem($id)],
+        'fac_item_excluir'    => (function () use ($quem, $id) {
+            $f = new Fac(new Bot(), mb_substr($quem, 0, 100));
+            $menus = $f->usadoEm('a', $id);   // antes de excluir: a opção sai do menu em cascata
+            return ['titulo' => $f->excluirItem($id), 'aviso' => $menus ? ' Saiu também do menu: ' . implode(', ', $menus) . '.' : ''];
+        })(),
+        'fac_menu_salvar'     => ['menu' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->salvarMenu(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [])],
+        'fac_menu_ligar'      => (function () use ($quem, $id, $corpo) { (new Fac(new Bot(), mb_substr($quem, 0, 100)))->ligarMenu($id, !empty($corpo['ativo'])); return ['id' => $id]; })(),
+        'fac_menu_excluir'    => (function () use ($quem, $id) {
+            $r = (new Fac(new Bot(), mb_substr($quem, 0, 100)))->excluirMenu($id);
+            return ['nome' => $r['nome'], 'aviso' => $r['saiu_de'] ? ' Saiu também de: ' . implode(', ', $r['saiu_de']) . '.' : ''];
+        })(),
         'fac_liberar'         => ['liberado' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->liberar((string) ($corpo['fone'] ?? ''), (string) ($corpo['nome'] ?? ''))],
         'fac_liberado_remover' => (function () use ($quem, $corpo) { (new Fac(new Bot(), mb_substr($quem, 0, 100)))->removerLiberado((string) ($corpo['fone'] ?? '')); return []; })(),
         'fac_modo'            => ['fac' => (new Fac(new Bot(), mb_substr($quem, 0, 100)))->salvarModo((string) ($corpo['modo'] ?? ''), $corpo['max_hora'] ?? 6, (string) ($corpo['confirmar'] ?? ''))],

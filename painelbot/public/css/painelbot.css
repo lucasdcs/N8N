@@ -287,3 +287,19 @@ html.pbot-escuro .page-body .pbot[data-tema-ativo="escuro"] { padding: 4px 2px; 
 /* 0.6.0 — FAC */
 .pbot-pdf { display: flex; flex-direction: column; gap: 6px; }
 .pbot-excede { color: #dc2626; font-weight: 600; }
+
+/* 0.6.1 — menus do FAC */
+.pbot-opcoes { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.pbot-opcoes-lista { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.pbot-opcao { display: flex; gap: 6px; align-items: center; }
+.pbot-opcao-n { width: 24px; text-align: right; color: var(--pbot-texto-3); }
+.pbot-opcao .form-select, .pbot-opcao .form-control { flex: 1 1 0; min-width: 0; width: auto; }
+.pbot-previa { white-space: pre-wrap; box-sizing: border-box; border: 1px solid var(--pbot-borda); background: var(--pbot-sup-2); border-radius: 8px; padding: 8px 12px; width: 100%; font-size: 13px; }
+.pbot-menu-ops { font-size: 13px; white-space: nowrap; }
+.pbot-form > .pbot-campo { min-width: 0; }
+@media (max-width: 700px) {
+  .pbot-form { grid-template-columns: minmax(0, 1fr); }
+  .pbot-opcao { flex-wrap: wrap; justify-content: flex-end; }
+  .pbot-opcao .form-select { flex-basis: calc(100% - 40px); }
+  .pbot-opcao .form-control { flex-basis: 100%; margin-left: 30px; order: 1; }
+}

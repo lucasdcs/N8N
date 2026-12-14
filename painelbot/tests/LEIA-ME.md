@@ -12,6 +12,8 @@ Postgres de teste (socket/porta em `PGH`/`PGP`, padrão `/tmp/pg` e `5499`), usu
 | `teste-alertas-banco.sh` | 0.5.2: `ixc.alertas`/`ixc.alertas_sombra` do `sql/01` — linhas padrão, permissões do `painel_glpi`, restrições, rodar o 01/02 de novo sem desfazer edição |
 | `teste-fac.php` | 0.6.0: `Fac` (itens, PDF, palavras, liberados, modo, auditoria), direito FAC e o que o `painel_glpi` não pode no log. Banco com FAC: `reset-banco-fac.sh` (usa `fac-bot.sql`, cópia do `03_fac.sql` do whatsapp-ixc) |
 | `tela-fac.js` | 0.6.0: aba FAC no jsdom (modo, TODOS com confirmação, item com PDF, remover PDF, liberados, log, só leitura, servidor recusa sem o direito) |
+| `teste-menus.php` | 0.6.1: `Fac` menus (criar, editar, gatilho único entre menus e itens, opções, submenu, ligar, excluir, resumo do cartão) e o caso sem o `04_fac_menus.sql` (`SEM_MENUS=1` + argumento `sem`). `fac-menus-bot.sql` é cópia do `04_fac_menus.sql` do whatsapp-ixc 0.6.8 |
+| `tela-menus.js` | 0.6.1: tela de Menus no jsdom; com `BOT=<pasta com FAC_Carregar.sql e FAC_Decidir.js>` confere o que o bot responde com o que a tela gravou |
 | `tela-mensagens.js` | `public/js/painel.js` no jsdom, gravando pelo `front/acao.php` real (GLPI simulado em `glpi-simulado.php`, servido por `servidor-teste.php`) |
 
 ```
@@ -24,4 +26,7 @@ node tests/tela-operacao.js
 tests/teste-alertas-banco.sh                        # recria o banco sozinho
 tests/reset-banco-fac.sh && php tests/teste-fac.php
 tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-fac.js   # com o servidor 8765 no ar
+tests/reset-banco-fac.sh && php tests/teste-menus.php
+SEM_MENUS=1 tests/reset-banco-fac.sh && php tests/teste-menus.php sem
+tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-menus.js                 # com o servidor 8765 no ar
 ```
