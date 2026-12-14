@@ -10,6 +10,6 @@ if (D.rota !== 'registrar') {
   try { pdf = $('FAC: Conferir Envio').first().json; } catch (e) { pdf = null; }   // so existe quando a rota foi "arquivo"
   if (falhou) { status = 'falha'; motivo = String((r.error && (r.error.message || r.error)) || r.message || ('statusCode ' + r.statusCode)).slice(0, 200); }
   else if (pdf && pdf.falhou) { motivo = 'PDF nao enviado (' + pdf.pdf_erro + '); foi so o texto'; }
-  else if (D.rota === 'cmd') { motivo = 'comando'; }
+  else if (D.rota === 'cmd' && D.status !== 'menu') { motivo = 'comando'; }
 }
-return [{ json: { fone: D.fone || '', artigo_id: D.artigo_id || null, status, motivo, pergunta: D.rota === 'cmd' ? '' : (D.pergunta || '') } }];
+return [{ json: { fone: D.fone || '', artigo_id: D.artigo_id || null, status, motivo, pergunta: (D.rota === 'cmd' && D.status !== 'menu') ? '' : (D.pergunta || '') } }];

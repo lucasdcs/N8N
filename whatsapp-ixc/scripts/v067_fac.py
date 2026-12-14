@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""whatsapp-ixc 0.6.7 - gera n8n/07_FAC_Atendimento_WhatsApp.json a partir de fontes/07_FAC_Atendimento/.
+"""whatsapp-ixc 0.6.7 e 0.6.8 - gera n8n/07_FAC_Atendimento_WhatsApp.json a partir de fontes/07_FAC_Atendimento/.
 Uso: python3 scripts/v067_fac.py <pasta whatsapp-ixc>   (le fontes/, escreve n8n/)"""
 import json, os, sys, uuid
 raiz = sys.argv[1] if len(sys.argv) > 1 else '.'
