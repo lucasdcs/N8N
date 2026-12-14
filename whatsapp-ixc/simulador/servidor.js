@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Client } = require('pg');
 
-const VERSAO = '0.1.2';
+const VERSAO = '0.2.0';
 const PORTA = +process.env.PORTA || 3999;
 const SENHA = process.env.SIM_SENHA || '';
 const N8N = String(process.env.N8N_URL || 'http://n8n-compose-n8n-1:5678').replace(/\/+$/, '');
@@ -18,6 +18,8 @@ const PUB = path.join(__dirname, 'public');
 const PLANTA = fs.existsSync(path.join(__dirname, 'planta-exemplo.png')) ? fs.readFileSync(path.join(__dirname, 'planta-exemplo.png')).toString('base64') : '';
 const BOT = { fone: process.env.BOT_FONE || '554100000000', nome: 'Bot (número da automação)' };
 const MAX_MSG = 3000, MAX_LOG = 300;
+const EU = BOT.fone + '@c.us';                 // conversa "mensagem para você mesmo" (comandos fac)
+const FORA = '5541999990000@c.us';             // número fictício fora do cadastro
 
 // ---------- estado (arquivo em dados/, sobrevive a restart) ----------
 let E = { seq: 0, msgs: [], ixc: {}, idMsg: {}, idCh: 900000, idCli: 800000, wahaFora: false };
@@ -66,6 +68,11 @@ async function lerBanco() {
     add(P.grupo_sem_local, 'Sem local identificado', 'sistema');
     for (const l of d.locais) add(l.grupo, l.nome, 'shopping');
     for (const t of d.tecnicos) if (t.grupo) add(t.grupo, 'Grupo de ' + t.nome, 'tecnico');
+    // 0.2.0: conversas particulares para testar o FAC (WF 07)
+    add(EU, '📘 FAC: você mesmo (comandos fac)', 'sistema');
+    add(FORA, '📘 FAC: número de fora', 'sistema');
+    const tec = d.tecnicos.map(t => ({ nome: t.nome, f: String(t.fone || '').replace(/\D/g, '') })).find(t => t.f.length >= 10);
+    if (tec) add((tec.f.length <= 11 ? '55' : '') + tec.f + '@c.us', '📘 FAC: técnico ' + tec.nome + ' (particular)', 'sistema');
     const envio = String(P.envio || '').toUpperCase();
     const base = d.empresas.map(e => String(e.base_url || ''));
     CAD = { ok: true, erro: null, lido: Date.now(), empresas: d.empresas.map(e => { delete e.base_url; return e; }), locais: d.locais, tecnicos: d.tecnicos, funcionarios: d.funcionarios, grupos,
@@ -190,12 +197,15 @@ function wahaEnvio(tipo, b) {
   const chat = String(b.chatId || '');
   if (!/@(g\.us|c\.us|s\.whatsapp\.net|lid)$/.test(chat)) return [400, { statusCode: 400, message: 'chatId inválido: ' + chat }];
   const id = 'true_' + chat + '_' + idWa();
-  const m = { id, chat, de: BOT.fone, nome: BOT.nome, fromMe: true, texto: tipo === 'imagem' ? String(b.caption || '') : String(b.text || ''),
+  // 0.2.0: sendFile guarda só nome e tamanho (o PDF não fica no simulador)
+  if (tipo === 'arquivo' && !(b.file && b.file.data)) return [400, { statusCode: 400, message: 'sendFile sem arquivo' }];
+  const m = { id, chat, de: BOT.fone, nome: BOT.nome, fromMe: true, texto: tipo === 'texto' ? String(b.text || '') : String(b.caption || ''),
+    arquivo: tipo === 'arquivo' ? { nome: String(b.file.filename || 'arquivo').slice(0, 120), bytes: Buffer.from(String(b.file.data), 'base64').length } : null,
     imagem: tipo === 'imagem' && b.file ? (b.file.data ? 'data:' + (b.file.mimetype || 'image/png') + ';base64,' + b.file.data : (b.file.url || '')) : null,
     mentions: Array.isArray(b.mentions) ? b.mentions.map(String) : [], reply_to: b.reply_to || null, sessao: b.session || '' };
   novaMsg(m);
   chamada({ tipo: 'waha', chat });
-  log('waha', `bot → ${chat}: ${m.texto.split('\n')[0]}`);
+  log('waha', `bot → ${chat}: ${m.arquivo ? '📎 ' + m.arquivo.nome + ' · ' : ''}${m.texto.split('\n')[0]}`);
   return [201, { id, timestamp: Math.floor(m.t / 1000), from: BOT.fone + '@c.us', to: chat, fromMe: true, body: m.texto, _data: { id: { id, fromMe: true, remote: chat } } }];
 }
 async function postar(url, corpo) {
@@ -209,17 +219,20 @@ async function postar(url, corpo) {
 async function mensagemDoGrupo(d) {
   const chat = String(d.chat || ''), texto = String(d.texto || '').slice(0, 4000);
   if (!chat || !texto.trim()) throw new Error('escolha a conversa e escreva a mensagem');
-  const fromMe = !!d.fromMe;
+  const particular = /@c\.us$/.test(chat);
+  const fromMe = chat === EU || !!d.fromMe;       // na conversa com você mesmo a mensagem é sempre sua
   const fone = fromMe ? BOT.fone : String(d.fone || '5541900000001').replace(/\D/g, '');
   const id = (fromMe ? 'true_' : 'false_') + chat + '_' + idWa() + (fromMe ? '' : '_' + fone + '@c.us');
   const m = novaMsg({ id, chat, de: fone, nome: fromMe ? BOT.nome : String(d.nome || fone), fromMe, texto, mentions: [], reply_to: d.reply_to || null, usuario: true });
   const payload = { event: 'message.any', session: 'default', me: { id: BOT.fone + '@c.us' }, payload: {
     id, timestamp: Math.floor(m.t / 1000), from: chat, fromMe, to: fromMe ? chat : BOT.fone + '@c.us', participant: chat.endsWith('@g.us') ? fone + '@c.us' : null,
     body: texto, hasMedia: false, ack: 1, _data: { Info: { PushName: fromMe ? '' : String(d.nome || ''), Sender: fone + '@c.us', Chat: chat, IsFromMe: fromMe, IsGroup: chat.endsWith('@g.us') } } } };
-  const r = await postar(N8N + '/webhook/sim-ixc-whatsapp', payload);
+  // 0.2.0: conversa particular vai para o FAC (WF 07), como o nó "FAC: Repassar" faz na produção; grupo vai para o WF 03
+  const wf = particular ? '07' : '03';
+  const r = await postar(N8N + '/webhook/' + (particular ? 'sim-fac-whatsapp' : 'sim-ixc-whatsapp'), payload);
   m.n8n = r.status;
-  if (r.status !== 200) m.n8n_erro = r.status === 404 ? 'o workflow [SIM] 03 não está publicado no n8n de teste' : r.txt;
-  log('n8n', `mensagem → WF 03: HTTP ${r.status || 'sem resposta'} ${r.status === 200 ? '' : r.txt}`);
+  if (r.status !== 200) m.n8n_erro = r.status === 404 ? 'o workflow [SIM] ' + wf + ' não está publicado no n8n de teste' : r.txt;
+  log('n8n', `mensagem → WF ${wf}: HTTP ${r.status || 'sem resposta'} ${r.status === 200 ? '' : r.txt}`);
   gravar(); return m;
 }
 const RODAR = { '01': 'sim-rodar-01', '02': 'sim-rodar-02', '04': 'sim-rodar-04' };
@@ -271,7 +284,7 @@ function enviar(res, st, obj, tipo) {
 function lerCorpo(req) {
   return new Promise((ok, erro) => {
     let n = 0; const partes = [];
-    req.on('data', c => { n += c.length; if (n > 15e6) { erro(new Error('corpo grande demais')); req.destroy(); } else partes.push(c); });
+    req.on('data', c => { n += c.length; if (n > 25e6) { erro(new Error('corpo grande demais')); req.destroy(); } else partes.push(c); });
     req.on('end', () => { const s = Buffer.concat(partes).toString('utf8'); if (!s) return ok({}); try { ok(JSON.parse(s)); } catch (e) { ok({ _texto: s }); } });
     req.on('error', erro);
   });
@@ -302,6 +315,7 @@ const srv = http.createServer(async (req, res) => {
     // --- chamadas do n8n (rede interna do Docker) ---
     if (p === '/saude' || p === '/api/server/status') return enviar(res, 200, { ok: true, simulador: VERSAO });
     if (req.method === 'POST' && p === '/api/sendText') { const [s, o] = wahaEnvio('texto', await lerCorpo(req)); return enviar(res, s, o); }
+    if (req.method === 'POST' && p === '/api/sendFile') { const [s, o] = wahaEnvio('arquivo', await lerCorpo(req)); return enviar(res, s, o); }
     if (req.method === 'POST' && p === '/api/sendImage') { const [s, o] = wahaEnvio('imagem', await lerCorpo(req)); return enviar(res, s, o); }
     if (p === '/api/contacts/check-exists') {
       const f = String(u.searchParams.get('phone') || '').replace(/\D/g, '');

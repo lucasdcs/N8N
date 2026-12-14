@@ -50,7 +50,7 @@ function desenharChats() {
   const q = S.busca.toLowerCase();
   const html = chats().filter(c => !q || nomeChat(c.jid).toLowerCase().includes(q) || c.jid.includes(q)).map(c => {
     const novos = S.msgs.filter(x => x.chat === c.jid && x.seq > (S.lidos[c.jid] || 0)).length;
-    const prev = c.ultimo ? (c.ultimo.fromMe ? '🤖 ' : '') + String(c.ultimo.texto || (c.ultimo.imagem ? '📷 imagem' : '')).split('\n')[0] : '';
+    const prev = c.ultimo ? (c.ultimo.fromMe ? '🤖 ' : '') + String(c.ultimo.arquivo ? '📎 ' + c.ultimo.arquivo.nome : c.ultimo.texto || (c.ultimo.imagem ? '📷 imagem' : '')).split('\n')[0] : '';
     return `<div class="chat ${c.jid === S.chat ? 'atual' : ''} t-${tipoChat(c.jid)}" data-jid="${esc(c.jid)}"><div class="nome">${esc(nomeChat(c.jid))}</div>
       <div class="prev">${esc(prev).slice(0, 80)}</div>${novos && c.jid !== S.chat ? `<span class="bolha">${novos}</span>` : ''}</div>`;
   }).join('');
@@ -69,11 +69,12 @@ function desenharConversa() {
   const embaixo = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   box.innerHTML = lista.map(m => {
     const q = m.reply_to && porId[m.reply_to];
-    const quem = m.fromMe ? (m.usuario ? 'Bot (enviada por você)' : '🤖 Bot') : (m.nome || m.de);
+    const quem = m.fromMe ? (m.usuario ? (m.chat === (S.cad && S.cad.bot.fone) + '@c.us' ? 'Você' : 'Bot (enviada por você)') : '🤖 Bot') : (m.nome || m.de);
     return `<div class="msg ${m.fromMe ? 'eu' : 'ele'}" data-id="${esc(m.id)}">
       <div class="autor">${esc(quem)}${m.mentions && m.mentions.length ? ` <span class="ment" title="${esc(m.mentions.join(', '))}">🔔 ${m.mentions.length} marcado(s)</span>` : ''}</div>
       ${q ? `<div class="citado"><b>${esc(q.fromMe ? 'Bot' : (q.nome || q.de))}</b><br>${esc(String(q.texto).slice(0, 160))}</div>` : (m.reply_to ? '<div class="citado">(respondendo a uma mensagem)</div>' : '')}
       ${m.imagem ? `<img class="img" src="${esc(m.imagem)}" alt="imagem">` : ''}
+      ${m.arquivo ? `<div class="citado">📎 <b>${esc(m.arquivo.nome)}</b> · ${(m.arquivo.bytes / 1048576).toFixed(1).replace('.', ',')} MB (PDF enviado)</div>` : ''}
       <div class="texto">${formatar(m)}</div>
       <div class="meta">${m.n8n_erro ? `<span class="erro" title="${esc(m.n8n_erro)}">⚠ n8n: ${esc(m.n8n_erro).slice(0, 90)}</span> ` : ''}${hora(m.t)} ${m.fromMe ? '' : `<a href="#" class="responder" data-id="${esc(m.id)}">responder</a>`}</div></div>`;
   }).join('') || '<p class="vazio">Sem mensagens ainda. Escreva abaixo.</p>';
