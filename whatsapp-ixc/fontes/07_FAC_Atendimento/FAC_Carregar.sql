@@ -22,5 +22,11 @@ SELECT max(CASE WHEN p.chave = 'waha_url' THEN p.valor END)     AS waha_url,
                  (SELECT CASE WHEN x.valor ~ '^[0-9]{1,4}$' THEN x.valor::int END FROM ixc.parametros x WHERE x.chave = 'fac_menu_min'), 10))) AS sessao,
        (SELECT count(*) FROM ixc.fac_liberados)::int AS n_liberados,
        (SELECT coalesce(string_agg(coalesce(nullif(l.nome, ''), 'sem nome') || ' (' || l.fone || ')', E'\n' ORDER BY l.criado_em), '')
-          FROM ixc.fac_liberados l) AS liberados
+          FROM ixc.fac_liberados l) AS liberados,
+       regexp_replace(coalesce(max(CASE WHEN p.chave = 'ativ_confirm_fone' THEN p.valor END), ''), '\D', '', 'g') AS confirm_fone,
+       (SELECT coalesce(json_agg(json_build_object('codigo', a.codigo, 'contrato', a.id_contrato_res, 'cliente', a.cliente,
+                                                   'status', a.status) ORDER BY a.id), '[]'::json)::text
+          FROM ixc.ativ_pendentes a WHERE a.status IN ('pendente', 'aprovado', 'ativando')) AS ativ,
+       (SELECT count(*) FROM ixc.ativ_tentativas x WHERE x.ts > now() - interval '24 hours')::int AS ativ_erros,
+       (ixc.fac_chave($1) <> '' AND EXISTS (SELECT 1 FROM ixc.parametros d WHERE d.chave = 'bot_dono_fone' AND ixc.fac_chave(d.valor) = ixc.fac_chave($1))) AS eh_dono
 FROM ixc.parametros p;

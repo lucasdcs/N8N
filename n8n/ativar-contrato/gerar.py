@@ -41,6 +41,30 @@ def liga(a, b, saida=0):
         outs.append([])
     outs[saida].append({'node': b, 'type': 'main', 'index': 0})
 
+PG = {'postgres': {'name': 'Postgres IXC State'}}
+WAHA = {'httpHeaderAuth': {'id': 'wahaApiKey01', 'name': 'WAHA API'}}
+
+def pg(nome, arq, repl, y=0):
+    q = (AQUI / 'sql' / arq).read_text()
+    return add({'parameters': {'operation': 'executeQuery', 'query': q, 'options': {'queryReplacement': repl}},
+                'name': nome, 'type': 'n8n-nodes-base.postgres', 'typeVersion': 2.6, 'credentials': PG}, y)
+
+def waha(nome, y=0):
+    return add({'parameters': {'method': 'POST', 'url': '={{ $json.waha_url }}/api/sendText',
+        'sendHeaders': True, 'headerParameters': {'parameters': [{'name': 'Content-Type', 'value': 'application/json'}]},
+        'sendBody': True, 'specifyBody': 'json',
+        'jsonBody': "={{ JSON.stringify({ session: $json.waha_session, chatId: $json.confirm_fone + '@c.us', text: $json.texto, linkPreview: false }) }}",
+        'options': {'timeout': 30000}, 'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth'},
+        'name': nome, 'type': 'n8n-nodes-base.httpRequest', 'typeVersion': 4.2, 'credentials': WAHA,
+        'onError': 'continueRegularOutput'}, y)
+
+def se(nome, esq, op, y=0, direita=''):
+    operador = {'type': 'boolean', 'operation': 'true', 'singleValue': True} if op == 'true' else {'type': 'string', 'operation': op}
+    return add({'parameters': {'conditions': {
+        'options': {'caseSensitive': True, 'leftValue': '', 'typeValidation': 'strict', 'version': 2},
+        'conditions': [{'id': nid('cond-' + nome), 'leftValue': esq, 'rightValue': direita, 'operator': operador}],
+        'combinator': 'and'}, 'options': {}}, 'name': nome, 'type': 'n8n-nodes-base.if', 'typeVersion': 2.2}, y)
+
 def code(nome, arq, cada_item=False, comum=True, y=0):
     js = (AQUI / 'js' / arq).read_text()
     p = {'jsCode': (COMUM + '\n' if comum else '') + js}
@@ -93,7 +117,7 @@ for a, b in zip(cadeia, cadeia[1:]):
     liga(a, b)
 # ---- ramo verdadeiro: ativa e confere
 y_at = -200
-at = http('Ativar RESOLUTTO', 'RESOLUTTO', 'cliente_contrato_ativar_cliente', '$json.payload', y=y_at, continua=False)
+at = http('Ativar RESOLUTTO', 'RESOLUTTO', 'cliente_contrato_ativar_cliente', '$json.payload', y=y_at)
 x[0] -= 220
 rel = http('Reler contrato RESOLUTTO', 'RESOLUTTO', 'cliente_contrato', "$('Ativar?').item.json.corpo_reler", y=y_at)
 conf = code('Conferir ativação', '06-conferir.js', y=y_at)
@@ -108,10 +132,51 @@ for i, nome in enumerate([at, rel, conf]):
     next(n for n in nodes if n['name'] == nome)['position'][0] = xif + 220 * (i + 1)
 next(n for n in nodes if n['name'] == relat)['position'][0] = xif + 220
 
+# ---- modo CONFIRMAR: grava a pendência (a partir do Decidir)
+pend = code('Pendências', '08-pendencias.js', comum=False, y=420)
+grava = pg('Gravar pendência', 'gravar-pendencia.sql',
+           '={{ [$json.base, $json.id_os, $json.id_contrato, $json.nome, $json.id_cliente_res, $json.id_contrato_res] }}', y=420)
+liga('Decidir', pend)   # 2a ligação da mesma saída (depois do "Ativar?")
+liga(pend, grava)
+
+# ---- fila de confirmação (a cada 1 min): pergunta, lembra e ativa o que foi aprovado
+add({'parameters': {'rule': {'interval': [{'field': 'minutes', 'minutesInterval': 1}]}},
+     'name': 'A cada 1 min', 'type': 'n8n-nodes-base.scheduleTrigger', 'typeVersion': 1.2}, 700)
+porta = se('É a fila?', "={{ $('A cada 1 min').isExecuted }}", 'true', 700)
+liga('A cada 1 min', 'Config')
+# Config -> É a fila? -> (sim) fila | (não) leitura das bases
+conn['Config'] = {'main': [[{'node': porta, 'type': 'main', 'index': 0}]]}
+busca = pg('Fila: Buscar', 'fila-buscar.sql', "={{ [$('Config').first().json.cfg.MODO] }}", 700)
+prep = code('Fila: Preparar', '09-fila-preparar.js', y=700)
+ct = http('Fila: Contrato', 'RESOLUTTO', 'cliente_contrato', '$json.corpo', y=700)
+dec = code('Fila: Decidir', '10-fila-decidir.js', y=700)
+se_at = se('Fila: Ativar?', '={{ $json.fazer }}', 'equals', 700, 'ativar')
+liga(porta, busca, 0); liga(porta, 'OS 4B', 1)
+for a, b in zip([busca, prep, ct, dec], [prep, ct, dec, se_at]):
+    liga(a, b)
+fa = http('Fila: Ativar', 'RESOLUTTO', 'cliente_contrato_ativar_cliente', '$json.payload', y=600)
+fr = http('Fila: Reler', 'RESOLUTTO', 'cliente_contrato', "$('Fila: Ativar?').item.json.corpo_reler", y=600)
+fres = code('Fila: Resultado', '11-fila-resultado.js', y=600)
+
+def envia_e_grava(sufixo, origem, y):
+    env = waha('Fila: Enviar ' + sufixo, y)
+    d = "$('Fila: Ativar?').all(1)" if origem == 'Fila: Ativar?' else "$('" + origem + "').all()"
+    repl = ('={{ [' + d + '[$itemIndex].json.id, ' + d + '[$itemIndex].json.status_novo, '
+            + d + "[$itemIndex].json.resultado, $json.error ? 'nao' : 'sim'] }}")
+    return env, pg('Fila: Gravar ' + sufixo, 'fila-gravar.sql', repl, y)
+
+er, gr = envia_e_grava('resultado', 'Fila: Resultado', 600)
+ea, ga = envia_e_grava('aviso', 'Fila: Ativar?', 800)
+liga(se_at, fa, 0); liga(se_at, ea, 1)
+for a, b in zip([fa, fr, fres, er], [fr, fres, er, gr]):
+    liga(a, b)
+liga(ea, ga)
+
 nota = ('## IXC - Ativar contrato RESOLUTTO (espelho) v' + VERSAO + '\n'
         'O.S. "Ativação Link Normal" FINALIZADA na 4B/PONTO/CACTA/BUZZ + contrato da O.S. ATIVO na origem '
         '-> ativa o ÚNICO pré-contrato (P) do cliente de mesmo CNPJ/CPF na RESOLUTTO.\n\n'
-        'Modo no nó Config (MODO): NENHUM / SIMULAR / REAL. REAL só no n8n de PRODUÇÃO.\n'
+        'Modo no nó Config (MODO): NENHUM / SIMULAR / CONFIRMAR / REAL. CONFIRMAR e REAL só no n8n de PRODUÇÃO.\n'
+        'CONFIRMAR: pergunta no WhatsApp (parâmetro ativ_confirm_fone) e ativa após "sim <código>".\n'
         'Fonte: github.com/lucasdcs/N8N, pasta n8n/ativar-contrato (gerar.py). Não edite os nós de código aqui: '
         'mude o js/ e gere de novo.')
 add({'parameters': {'content': nota, 'height': 220, 'width': 520}, 'name': 'Nota',

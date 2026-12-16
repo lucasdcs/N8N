@@ -2,7 +2,8 @@
 // Regra: O.S. de "Ativação Link Normal" FINALIZADA numa base de origem + contrato dessa O.S. ATIVO na origem
 //        -> o cliente de mesmo CNPJ/CPF na RESOLUTTO tem o seu ÚNICO pré-contrato (status P) ativado.
 const cfg = {
-  // NENHUM = não faz nada | SIMULAR = mostra o que faria (padrão) | REAL = ativa de verdade (só no n8n de PRODUÇÃO)
+  // NENHUM = não faz nada | SIMULAR = mostra o que faria (padrão) | CONFIRMAR = pergunta no WhatsApp antes de ativar
+  // | REAL = ativa de verdade sem perguntar. CONFIRMAR e REAL só no n8n de PRODUÇÃO.
   MODO: 'SIMULAR',
 
   // Base de origem -> assuntos que disparam (Ativação Link Normal). A RESOLUTTO é sempre o destino.

@@ -21,12 +21,13 @@ resp.forEach((r, i) => {
       const ct = pre[0];
       it.id_contrato_res = String(ct.id);
       if (usados.has(it.id_contrato_res)) { it.motivo = 'contrato ' + ct.id + ' já entra nesta rodada por outra O.S.'; it.situacao = 'duplicada'; }
-      else if (ativacoes >= cfg.MAX_ATIVACOES_RODADA) it.motivo = 'limite de ' + cfg.MAX_ATIVACOES_RODADA + ' ativações por rodada (fica para a próxima)';
+      else if (cfg.MODO !== 'CONFIRMAR' && ativacoes >= cfg.MAX_ATIVACOES_RODADA) it.motivo = 'limite de ' + cfg.MAX_ATIVACOES_RODADA + ' ativações por rodada (fica para a próxima)';
       else {
         usados.add(it.id_contrato_res); ativacoes++;
-        it.acao = cfg.MODO === 'REAL' ? 'ativar' : 'simular';
-        it.situacao = it.acao === 'ativar' ? 'ativando' : 'simulado';
-        it.motivo = (it.acao === 'ativar' ? 'ativar' : 'SIMULAR: ativaria') + ' o contrato ' + ct.id + ' do cliente ' + it.id_cliente_res + ' na RESOLUTTO';
+        it.acao = cfg.MODO === 'REAL' ? 'ativar' : cfg.MODO === 'CONFIRMAR' ? 'perguntar' : 'simular';
+        it.situacao = { ativar: 'ativando', perguntar: 'confirmar', simular: 'simulado' }[it.acao];
+        const verbo = { ativar: 'ativar', perguntar: 'CONFIRMAR: aguarda sua resposta para ativar', simular: 'SIMULAR: ativaria' }[it.acao];
+        it.motivo = verbo + ' o contrato ' + ct.id + ' do cliente ' + it.id_cliente_res + ' na RESOLUTTO';
         it.payload = { qtype: 'cliente_contrato_ativar_cliente.id', id_contrato: it.id_contrato_res };
         it.corpo_reler = corpoIds('cliente_contrato', 'id', [it.id_contrato_res]);
       }

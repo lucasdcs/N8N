@@ -1,0 +1,20 @@
+// whatsapp-ixc 0.6.10: dono do bot em numero separado (WF 07). Uso: node teste20.js <pasta whatsapp-ixc>
+const fs = require('fs');
+const d = JSON.parse(fs.readFileSync((process.argv[2] || '.') + '/n8n/07_FAC_Atendimento_WhatsApp.json'));
+const code = d.nodes.find(n => n.name === 'FAC: Decidir').parameters.jsCode;
+const run = (N, C) => new Function('$', '$json', code)(() => ({ first: () => ({ json: N }) }), C);
+const DONO = '5541900000002';
+const C = { modo: 'EU', max_hora: '6', confirm_fone: DONO, ativ: '[{"codigo":"4821","contrato":"1","cliente":"T","status":"pendente"}]', ativ_erros: 0, artigos: '[]', menus: '[]' };
+const D = { ...C, eh_dono: true }, E = { ...C, eh_dono: false };
+const N = (texto, x) => ({ chatId: DONO + '@c.us', fone: DONO, self: false, fromMe: false, texto, ...x });
+let ok = 0, falhas = 0;
+const chk = (nome, v) => { if (v) ok++; else { falhas++; console.log('FALHOU:', nome); } };
+let r = run(N('sim 4821'), D); chk('dono aprova', r[0]?.json.params?.[1] === 'aprovado' && r[0].json.chatId === DONO + '@c.us');
+r = run(N('não 4821'), D); chk('dono recusa', r[0]?.json.params?.[1] === 'recusado');
+chk('outro numero nao aprova', run(N('sim 4821', { fone: '5541900000009' }), E).length === 0);
+chk('dono usa fac status', /Modo EU/.test(run(N('fac status'), D)[0]?.json.texto));
+chk('dono troca o modo', run(N('fac todos'), D)[0]?.json.params?.[0] === 'TODOS');
+chk('outro numero nao comanda', run(N('fac todos'), E).length === 0);
+chk('conversa do proprio bot continua valendo', /Modo EU/.test(run(N('fac status', { self: true, fromMe: true }), E)[0]?.json.texto));
+console.log('teste20: ' + ok + ' ok, ' + falhas + ' falhas');
+process.exit(falhas ? 1 : 0);

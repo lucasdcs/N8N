@@ -3,7 +3,7 @@ const cfg = $('Config').first().json.cfg;
 const fin = $('Finalizadas').first().json;
 const st = $getWorkflowStaticData('global'); st.feitos = st.feitos || {};
 const itens = $input.all().map(x => x.json).filter(x => !x.vazio);
-if (cfg.MODO === 'REAL') for (const x of itens) if (x.situacao === 'ja_ativo') st.feitos[x.base + ':' + x.id_os] = Date.now();
+if (cfg.MODO === 'REAL' || cfg.MODO === 'CONFIRMAR') for (const x of itens) if (x.situacao === 'ja_ativo') st.feitos[x.base + ':' + x.id_os] = Date.now();
 const cont = {};
 for (const x of itens) cont[x.situacao] = (cont[x.situacao] || 0) + 1;
 const resumo = { resumo: true, modo: cfg.MODO, janela_desde: cfg.desde, os_lidas: fin.os.length, ja_resolvidas: fin.ja_feitas,

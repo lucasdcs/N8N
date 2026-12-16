@@ -34,7 +34,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ============ CONFIG — Ativar contrato na RESOLUTTO (espelho das bases de origem) ============\n// Regra: O.S. de \"Ativação Link Normal\" FINALIZADA numa base de origem + contrato dessa O.S. ATIVO na origem\n//        -> o cliente de mesmo CNPJ/CPF na RESOLUTTO tem o seu ÚNICO pré-contrato (status P) ativado.\nconst cfg = {\n  // NENHUM = não faz nada | SIMULAR = mostra o que faria (padrão) | REAL = ativa de verdade (só no n8n de PRODUÇÃO)\n  MODO: 'SIMULAR',\n\n  // Base de origem -> assuntos que disparam (Ativação Link Normal). A RESOLUTTO é sempre o destino.\n  ORIGENS: {\n    '4B':  [16],\n    PONTO: [4],\n    CACTA: [43],\n    BUZZ:  [45],\n  },\n\n  // Olha as O.S. finalizadas nas últimas N horas (data_fechamento). O que já foi resolvido não é relido (memória do workflow).\n  JANELA_HORAS: 48,\n  MAX_OS_RODADA: 200,          // O.S. lidas por rodada (as mais antigas primeiro)\n  MAX_ATIVACOES_RODADA: 10,    // trava: contratos ativados por rodada\n\n  STATUS_ORIGEM_OK: ['A'],     // status do contrato na origem que libera a ativação\n  STATUS_PRE: ['P'],           // pré-contrato na RESOLUTTO (o único que pode ser ativado)\n  STATUS_ATIVO: ['A'],         // já ativo na RESOLUTTO = nada a fazer\n\n  IGNORAR_DOCS: [],            // CNPJ/CPF (só dígitos) que nunca são ativados automaticamente\n  TZ: 'America/Sao_Paulo',\n};\n\nconst local = (d) => d.toLocaleString('sv-SE', { timeZone: cfg.TZ }).replace('T', ' ');\nconst agora = new Date();\ncfg.agora = local(agora);\ncfg.desde = local(new Date(agora.getTime() - cfg.JANELA_HORAS * 3600000));\n\n// Corpo da leitura das O.S. finalizadas, por base (1 chamada por base).\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\ncfg.corpoOS = {};\nfor (const [b, assuntos] of Object.entries(cfg.ORIGENS)) {\n  const grid = cfg.MODO === 'NENHUM'\n    ? [{ TB: 'su_oss_chamado.id', OP: '=', P: '0' }]\n    : [filtroIds('su_oss_chamado.id_assunto', assuntos),\n       { TB: 'su_oss_chamado.status', OP: '=', P: 'F' },\n       { TB: 'su_oss_chamado.data_fechamento', OP: '>=', P: cfg.desde }];\n  cfg.corpoOS[b] = { qtype: 'su_oss_chamado.id', query: '0', oper: '>', page: '1', rp: '1000',\n    sortname: 'su_oss_chamado.id', sortorder: 'asc', grid_param: JSON.stringify(grid) };\n}\nreturn [{ json: { cfg } }];\n"
+        "jsCode": "// ============ CONFIG — Ativar contrato na RESOLUTTO (espelho das bases de origem) ============\n// Regra: O.S. de \"Ativação Link Normal\" FINALIZADA numa base de origem + contrato dessa O.S. ATIVO na origem\n//        -> o cliente de mesmo CNPJ/CPF na RESOLUTTO tem o seu ÚNICO pré-contrato (status P) ativado.\nconst cfg = {\n  // NENHUM = não faz nada | SIMULAR = mostra o que faria (padrão) | CONFIRMAR = pergunta no WhatsApp antes de ativar\n  // | REAL = ativa de verdade sem perguntar. CONFIRMAR e REAL só no n8n de PRODUÇÃO.\n  MODO: 'SIMULAR',\n\n  // Base de origem -> assuntos que disparam (Ativação Link Normal). A RESOLUTTO é sempre o destino.\n  ORIGENS: {\n    '4B':  [16],\n    PONTO: [4],\n    CACTA: [43],\n    BUZZ:  [45],\n  },\n\n  // Olha as O.S. finalizadas nas últimas N horas (data_fechamento). O que já foi resolvido não é relido (memória do workflow).\n  JANELA_HORAS: 48,\n  MAX_OS_RODADA: 200,          // O.S. lidas por rodada (as mais antigas primeiro)\n  MAX_ATIVACOES_RODADA: 10,    // trava: contratos ativados por rodada\n\n  STATUS_ORIGEM_OK: ['A'],     // status do contrato na origem que libera a ativação\n  STATUS_PRE: ['P'],           // pré-contrato na RESOLUTTO (o único que pode ser ativado)\n  STATUS_ATIVO: ['A'],         // já ativo na RESOLUTTO = nada a fazer\n\n  IGNORAR_DOCS: [],            // CNPJ/CPF (só dígitos) que nunca são ativados automaticamente\n  TZ: 'America/Sao_Paulo',\n};\n\nconst local = (d) => d.toLocaleString('sv-SE', { timeZone: cfg.TZ }).replace('T', ' ');\nconst agora = new Date();\ncfg.agora = local(agora);\ncfg.desde = local(new Date(agora.getTime() - cfg.JANELA_HORAS * 3600000));\n\n// Corpo da leitura das O.S. finalizadas, por base (1 chamada por base).\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\ncfg.corpoOS = {};\nfor (const [b, assuntos] of Object.entries(cfg.ORIGENS)) {\n  const grid = cfg.MODO === 'NENHUM'\n    ? [{ TB: 'su_oss_chamado.id', OP: '=', P: '0' }]\n    : [filtroIds('su_oss_chamado.id_assunto', assuntos),\n       { TB: 'su_oss_chamado.status', OP: '=', P: 'F' },\n       { TB: 'su_oss_chamado.data_fechamento', OP: '>=', P: cfg.desde }];\n  cfg.corpoOS[b] = { qtype: 'su_oss_chamado.id', query: '0', oper: '>', page: '1', rp: '1000',\n    sortname: 'su_oss_chamado.id', sortorder: 'asc', grid_param: JSON.stringify(grid) };\n}\nreturn [{ json: { cfg } }];\n"
       },
       "name": "Config",
       "type": "n8n-nodes-base.code",
@@ -732,7 +732,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Decide, por O.S., se ativa o único pré-contrato do cliente na RESOLUTTO.\nconst cfg = $('Config').first().json.cfg;\nconst base = $('Casar cliente').all();\nconst resp = $input.all();\nconst usados = new Set();\nlet ativacoes = 0;\nconst out = [];\nresp.forEach((r, i) => {\n  const it = { ...base[i].json, acao: 'nada', id_contrato_res: '' };\n  delete it.corpo_doc_fmt; delete it.corpo_doc_num; delete it.corpo_contratos_res;\n  if (!it.pular && !it.vazio) {\n    const rc = parseTolerante(r.json), e = falhou(rc);\n    const cts = e ? [] : regs(rc).filter(x => String(x.id_cliente) === it.id_cliente_res);\n    const pre = cts.filter(x => cfg.STATUS_PRE.includes(String(x.status)));\n    const ativos = cts.filter(x => cfg.STATUS_ATIVO.includes(String(x.status)));\n    if (e) it.motivo = 'erro ao ler os contratos na RESOLUTTO: ' + e;\n    else if (pre.length > 1) { it.motivo = pre.length + ' pré-contratos na RESOLUTTO (ids ' + pre.map(x => x.id).join(', ') + '): decidir manualmente'; it.situacao = 'revisar'; }\n    else if (pre.length === 0 && ativos.length) { it.motivo = 'já ativo na RESOLUTTO (contrato ' + ativos.map(x => x.id).join(', ') + ')'; it.situacao = 'ja_ativo'; }\n    else if (pre.length === 0) { it.motivo = 'nenhum pré-contrato na RESOLUTTO (contratos: ' + (cts.map(x => x.id + '=' + x.status).join(', ') || 'nenhum') + ')'; it.situacao = 'revisar'; }\n    else {\n      const ct = pre[0];\n      it.id_contrato_res = String(ct.id);\n      if (usados.has(it.id_contrato_res)) { it.motivo = 'contrato ' + ct.id + ' já entra nesta rodada por outra O.S.'; it.situacao = 'duplicada'; }\n      else if (ativacoes >= cfg.MAX_ATIVACOES_RODADA) it.motivo = 'limite de ' + cfg.MAX_ATIVACOES_RODADA + ' ativações por rodada (fica para a próxima)';\n      else {\n        usados.add(it.id_contrato_res); ativacoes++;\n        it.acao = cfg.MODO === 'REAL' ? 'ativar' : 'simular';\n        it.situacao = it.acao === 'ativar' ? 'ativando' : 'simulado';\n        it.motivo = (it.acao === 'ativar' ? 'ativar' : 'SIMULAR: ativaria') + ' o contrato ' + ct.id + ' do cliente ' + it.id_cliente_res + ' na RESOLUTTO';\n        it.payload = { qtype: 'cliente_contrato_ativar_cliente.id', id_contrato: it.id_contrato_res };\n        it.corpo_reler = corpoIds('cliente_contrato', 'id', [it.id_contrato_res]);\n      }\n    }\n  }\n  out.push({ json: it });\n});\nreturn out;\n"
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Decide, por O.S., se ativa o único pré-contrato do cliente na RESOLUTTO.\nconst cfg = $('Config').first().json.cfg;\nconst base = $('Casar cliente').all();\nconst resp = $input.all();\nconst usados = new Set();\nlet ativacoes = 0;\nconst out = [];\nresp.forEach((r, i) => {\n  const it = { ...base[i].json, acao: 'nada', id_contrato_res: '' };\n  delete it.corpo_doc_fmt; delete it.corpo_doc_num; delete it.corpo_contratos_res;\n  if (!it.pular && !it.vazio) {\n    const rc = parseTolerante(r.json), e = falhou(rc);\n    const cts = e ? [] : regs(rc).filter(x => String(x.id_cliente) === it.id_cliente_res);\n    const pre = cts.filter(x => cfg.STATUS_PRE.includes(String(x.status)));\n    const ativos = cts.filter(x => cfg.STATUS_ATIVO.includes(String(x.status)));\n    if (e) it.motivo = 'erro ao ler os contratos na RESOLUTTO: ' + e;\n    else if (pre.length > 1) { it.motivo = pre.length + ' pré-contratos na RESOLUTTO (ids ' + pre.map(x => x.id).join(', ') + '): decidir manualmente'; it.situacao = 'revisar'; }\n    else if (pre.length === 0 && ativos.length) { it.motivo = 'já ativo na RESOLUTTO (contrato ' + ativos.map(x => x.id).join(', ') + ')'; it.situacao = 'ja_ativo'; }\n    else if (pre.length === 0) { it.motivo = 'nenhum pré-contrato na RESOLUTTO (contratos: ' + (cts.map(x => x.id + '=' + x.status).join(', ') || 'nenhum') + ')'; it.situacao = 'revisar'; }\n    else {\n      const ct = pre[0];\n      it.id_contrato_res = String(ct.id);\n      if (usados.has(it.id_contrato_res)) { it.motivo = 'contrato ' + ct.id + ' já entra nesta rodada por outra O.S.'; it.situacao = 'duplicada'; }\n      else if (cfg.MODO !== 'CONFIRMAR' && ativacoes >= cfg.MAX_ATIVACOES_RODADA) it.motivo = 'limite de ' + cfg.MAX_ATIVACOES_RODADA + ' ativações por rodada (fica para a próxima)';\n      else {\n        usados.add(it.id_contrato_res); ativacoes++;\n        it.acao = cfg.MODO === 'REAL' ? 'ativar' : cfg.MODO === 'CONFIRMAR' ? 'perguntar' : 'simular';\n        it.situacao = { ativar: 'ativando', perguntar: 'confirmar', simular: 'simulado' }[it.acao];\n        const verbo = { ativar: 'ativar', perguntar: 'CONFIRMAR: aguarda sua resposta para ativar', simular: 'SIMULAR: ativaria' }[it.acao];\n        it.motivo = verbo + ' o contrato ' + ct.id + ' do cliente ' + it.id_cliente_res + ' na RESOLUTTO';\n        it.payload = { qtype: 'cliente_contrato_ativar_cliente.id', id_contrato: it.id_contrato_res };\n        it.corpo_reler = corpoIds('cliente_contrato', 'id', [it.id_contrato_res]);\n      }\n    }\n  }\n  out.push({ json: it });\n});\nreturn out;\n"
       },
       "name": "Decidir",
       "type": "n8n-nodes-base.code",
@@ -812,6 +812,7 @@
           "name": "IXC API (RESOLUTTO)"
         }
       },
+      "onError": "continueRegularOutput",
       "id": "7eb59875-109e-5822-b024-7ec54eb36037",
       "position": [
         4840,
@@ -863,7 +864,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Confere cada ativação relendo o contrato. Só marca a O.S. como resolvida quando o contrato ficou ativo.\nconst cfg = $('Config').first().json.cfg;\nconst st = $getWorkflowStaticData('global'); st.feitos = st.feitos || {};\nconst dec = $('Ativar?').all(0), atv = $('Ativar RESOLUTTO').all(), rel = $input.all();\nreturn rel.map((r, i) => {\n  const it = { ...dec[i].json };\n  const ra = parseTolerante(atv[i].json), rr = parseTolerante(r.json);\n  const ea = (ra && ra.type === 'error') ? String(ra.message || 'erro') : (ra && ra.erro_parse) ? ra.erro_parse : '';\n  const ct = regs(rr)[0];\n  const st2 = ct ? String(ct.status) : '?';\n  it.resposta_ixc = ra && ra.message ? String(ra.message).slice(0, 300) : '';\n  if (cfg.STATUS_ATIVO.includes(st2)) {\n    it.situacao = 'ativado'; it.motivo = 'contrato ' + it.id_contrato_res + ' ativado na RESOLUTTO';\n    st.feitos[it.base + ':' + it.id_os] = Date.now();\n  } else {\n    it.situacao = 'erro'; it.motivo = 'contrato ' + it.id_contrato_res + ' continua \"' + st2 + '\"' + (ea ? ' — IXC: ' + ea : '');\n  }\n  delete it.payload; delete it.corpo_reler;\n  return { json: it };\n});\n"
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Confere cada ativação relendo o contrato. Só marca a O.S. como resolvida quando o contrato ficou ativo.\nconst cfg = $('Config').first().json.cfg;\nconst st = $getWorkflowStaticData('global'); st.feitos = st.feitos || {};\nconst dec = $('Ativar?').all(0), atv = $('Ativar RESOLUTTO').all(), rel = $input.all();\nreturn rel.map((r, i) => {\n  const it = { ...dec[i].json };\n  const ra = parseTolerante(atv[i].json), rr = parseTolerante(r.json);\n  const ea = (ra && ra.type === 'error') ? String(ra.message || 'erro') : (ra && ra.erro_parse) ? ra.erro_parse : (ra && ra.error) ? msgErro(ra.error) : '';\n  const ct = regs(rr)[0];\n  const st2 = ct ? String(ct.status) : '?';\n  it.resposta_ixc = ra && ra.message ? String(ra.message).slice(0, 300) : '';\n  if (cfg.STATUS_ATIVO.includes(st2)) {\n    it.situacao = 'ativado'; it.motivo = 'contrato ' + it.id_contrato_res + ' ativado na RESOLUTTO';\n    st.feitos[it.base + ':' + it.id_os] = Date.now();\n  } else {\n    it.situacao = 'erro'; it.motivo = 'contrato ' + it.id_contrato_res + ' continua \"' + st2 + '\"' + (ea ? ' — IXC: ' + ea : '');\n  }\n  delete it.payload; delete it.corpo_reler;\n  return { json: it };\n});\n"
       },
       "name": "Conferir ativação",
       "type": "n8n-nodes-base.code",
@@ -876,7 +877,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Resumo da rodada (O.S. que não foram ativadas). Em REAL, as já ativas na RESOLUTTO não são relidas nas próximas rodadas.\nconst cfg = $('Config').first().json.cfg;\nconst fin = $('Finalizadas').first().json;\nconst st = $getWorkflowStaticData('global'); st.feitos = st.feitos || {};\nconst itens = $input.all().map(x => x.json).filter(x => !x.vazio);\nif (cfg.MODO === 'REAL') for (const x of itens) if (x.situacao === 'ja_ativo') st.feitos[x.base + ':' + x.id_os] = Date.now();\nconst cont = {};\nfor (const x of itens) cont[x.situacao] = (cont[x.situacao] || 0) + 1;\nconst resumo = { resumo: true, modo: cfg.MODO, janela_desde: cfg.desde, os_lidas: fin.os.length, ja_resolvidas: fin.ja_feitas,\n  cortadas_pelo_limite: fin.cortadas, por_situacao: cont, erros_leitura: fin.erros, campos_contrato_vistos: fin.campos };\nconst linhas = itens.map(x => ({ json: { base: x.base, os: x.id_os, cliente: x.nome, doc: x.doc ? x.doc.slice(0, 4) + '…' : '',\n  situacao: x.situacao, motivo: x.motivo, contrato_resolutto: x.id_contrato_res || '' } }));\nreturn [{ json: resumo }, ...linhas];\n"
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Resumo da rodada (O.S. que não foram ativadas). Em REAL, as já ativas na RESOLUTTO não são relidas nas próximas rodadas.\nconst cfg = $('Config').first().json.cfg;\nconst fin = $('Finalizadas').first().json;\nconst st = $getWorkflowStaticData('global'); st.feitos = st.feitos || {};\nconst itens = $input.all().map(x => x.json).filter(x => !x.vazio);\nif (cfg.MODO === 'REAL' || cfg.MODO === 'CONFIRMAR') for (const x of itens) if (x.situacao === 'ja_ativo') st.feitos[x.base + ':' + x.id_os] = Date.now();\nconst cont = {};\nfor (const x of itens) cont[x.situacao] = (cont[x.situacao] || 0) + 1;\nconst resumo = { resumo: true, modo: cfg.MODO, janela_desde: cfg.desde, os_lidas: fin.os.length, ja_resolvidas: fin.ja_feitas,\n  cortadas_pelo_limite: fin.cortadas, por_situacao: cont, erros_leitura: fin.erros, campos_contrato_vistos: fin.campos };\nconst linhas = itens.map(x => ({ json: { base: x.base, os: x.id_os, cliente: x.nome, doc: x.doc ? x.doc.slice(0, 4) + '…' : '',\n  situacao: x.situacao, motivo: x.motivo, contrato_resolutto: x.id_contrato_res || '' } }));\nreturn [{ json: resumo }, ...linhas];\n"
       },
       "name": "Relatório",
       "type": "n8n-nodes-base.code",
@@ -889,7 +890,439 @@
     },
     {
       "parameters": {
-        "content": "## IXC - Ativar contrato RESOLUTTO (espelho) v0.1.0\nO.S. \"Ativação Link Normal\" FINALIZADA na 4B/PONTO/CACTA/BUZZ + contrato da O.S. ATIVO na origem -> ativa o ÚNICO pré-contrato (P) do cliente de mesmo CNPJ/CPF na RESOLUTTO.\n\nModo no nó Config (MODO): NENHUM / SIMULAR / REAL. REAL só no n8n de PRODUÇÃO.\nFonte: github.com/lucasdcs/N8N, pasta n8n/ativar-contrato (gerar.py). Não edite os nós de código aqui: mude o js/ e gere de novo.",
+        "jsCode": "// Modo CONFIRMAR: separa as O.S. que precisam de confirmação (vão para o banco; a fila envia a pergunta).\nreturn $input.all().filter(x => x.json.acao === 'perguntar').map(x => ({ json: x.json }));\n"
+      },
+      "name": "Pendências",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "2e424da6-debd-503e-9692-691ec3a149ef",
+      "position": [
+        5060,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO ixc.ativ_pendentes (codigo, base, id_os, contrato_origem, cliente, id_cliente_res, id_contrato_res)\nVALUES (ixc.ativ_novo_codigo(), $1, $2, $3, $4, $5, $6)\nON CONFLICT (id_contrato_res) DO UPDATE SET codigo = EXCLUDED.codigo, base = EXCLUDED.base, id_os = EXCLUDED.id_os,\n  status = 'pendente', avisado_em = NULL, resultado = '', mexido = now()\n  WHERE ixc.ativ_pendentes.status = 'cancelado'\n",
+        "options": {
+          "queryReplacement": "={{ [$json.base, $json.id_os, $json.id_contrato, $json.nome, $json.id_cliente_res, $json.id_contrato_res] }}"
+        }
+      },
+      "name": "Gravar pendência",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "id": "710ffbac-289a-5ea6-97d3-96cb79b1ff83",
+      "position": [
+        5280,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "name": "A cada 1 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "8b02586c-1ff3-5ef1-a912-8734be619546",
+      "position": [
+        5500,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d6d6cb7c-a87c-5478-9989-173e8ac3c42d",
+              "leftValue": "={{ $('A cada 1 min').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "É a fila?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "0b283968-6ec5-5e81-aa0e-024736d5a708",
+      "position": [
+        5720,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- $1 = MODO do workflow. Fora de CONFIRMAR, ou sem ativ_confirm_fone, nao sai nada (e nada muda de status).\nWITH p AS (\n  SELECT max(valor) FILTER (WHERE chave = 'waha_url') AS waha_url,\n         max(valor) FILTER (WHERE chave = 'waha_session') AS waha_session,\n         regexp_replace(coalesce(max(valor) FILTER (WHERE chave = 'ativ_confirm_fone'), ''), '\\D', '', 'g') AS confirm_fone\n  FROM ixc.parametros\n), aprovadas AS (\n  UPDATE ixc.ativ_pendentes SET status = 'ativando', mexido = now()\n   WHERE id IN (SELECT a.id FROM ixc.ativ_pendentes a, p\n                 WHERE $1 = 'CONFIRMAR' AND p.confirm_fone <> ''\n                   AND (a.status = 'aprovado' OR (a.status = 'ativando' AND a.mexido < now() - interval '10 minutes'))\n                 ORDER BY a.id LIMIT 5 FOR UPDATE OF a SKIP LOCKED)\n  RETURNING *\n), avisar AS (\n  SELECT a.* FROM ixc.ativ_pendentes a, p\n   WHERE $1 = 'CONFIRMAR' AND p.confirm_fone <> '' AND a.status = 'pendente'\n     AND (a.avisado_em IS NULL OR a.avisado_em < now() - interval '24 hours')\n   ORDER BY a.id LIMIT 5\n)\nSELECT t.tarefa, t.id, t.codigo, t.base, t.id_os, t.contrato_origem, t.cliente, t.id_cliente_res, t.id_contrato_res,\n       (t.avisado_em IS NOT NULL) AS ja_avisado, p.waha_url, p.waha_session, p.confirm_fone\nFROM (SELECT 'ativar'::text AS tarefa, * FROM aprovadas UNION ALL SELECT 'avisar', * FROM avisar) t, p\nORDER BY t.tarefa, t.id\n",
+        "options": {
+          "queryReplacement": "={{ [$('Config').first().json.cfg.MODO] }}"
+        }
+      },
+      "name": "Fila: Buscar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "id": "f437cef2-c997-503b-a90d-fdb1b0bf2b19",
+      "position": [
+        5940,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Fila de confirmação: 1 leitura do contrato na RESOLUTTO por pendência.\nreturn $input.all().map(x => x.json).filter(x => x.id && x.id_contrato_res)\n  .map(x => ({ json: { ...x, corpo: corpoIds('cliente_contrato', 'id', [x.id_contrato_res]) } }));\n"
+      },
+      "name": "Fila: Preparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "64d4b373-7826-5946-b6e4-008b13ba830d",
+      "position": [
+        6160,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ixc.resolutto.com.br/webservice/v1/cliente_contrato",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "ixcsoft",
+              "value": "listar"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.corpo) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Fila: Contrato",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "ixcApiAutomacao1",
+          "name": "IXC API (RESOLUTTO)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "478a1ff6-9451-5b9f-aaec-4ed9b15944b9",
+      "position": [
+        6380,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Confere o contrato agora (pode ter mudado desde a pergunta) e monta a mensagem.\nconst cfg = $('Config').first().json.cfg;\nconst base = $('Fila: Preparar').all();\nconst out = [];\n$input.all().forEach((r, i) => {\n  const it = { ...base[i].json };\n  delete it.corpo;\n  const rc = parseTolerante(r.json);\n  if (falhou(rc)) return;                       // erro de leitura: não decide nada, tenta de novo depois\n  const ct = regs(rc).find(x => String(x.id) === it.id_contrato_res && String(x.id_cliente) === it.id_cliente_res);\n  const st = ct ? String(ct.status) : '';\n  const quem = 'contrato ' + it.id_contrato_res + ' na RESOLUTTO (' + it.cliente + ')';\n  if (cfg.STATUS_PRE.includes(st)) {\n    if (it.tarefa === 'ativar') {\n      it.fazer = 'ativar';\n      it.payload = { qtype: 'cliente_contrato_ativar_cliente.id', id_contrato: it.id_contrato_res };\n      it.corpo_reler = corpoIds('cliente_contrato', 'id', [it.id_contrato_res]);\n    } else {\n      it.fazer = 'avisar'; it.status_novo = 'pendente';\n      it.texto = '🔔 *' + (it.ja_avisado ? 'Lembrete: a' : 'A') + 'tivação RESOLUTTO*\\n'\n        + 'Base ' + it.base + ': contrato ' + it.contrato_origem + ' (' + it.cliente + ') está ativo. O.S. ' + it.id_os + '.\\n'\n        + 'Pendente: ativar o contrato *' + it.id_contrato_res + '* na RESOLUTTO.\\n'\n        + 'Deseja ativar? Responda:\\n*sim ' + it.codigo + '*  ou  *não ' + it.codigo + '*';\n    }\n  } else if (cfg.STATUS_ATIVO.includes(st)) {\n    it.fazer = 'encerrar'; it.status_novo = 'ativado';\n    it.texto = '🟢 O ' + quem + ' já está ativo. Pendência encerrada.';\n  } else {\n    it.fazer = 'encerrar'; it.status_novo = 'cancelado';\n    it.texto = '⚠️ O ' + quem + ' não está mais como pré-contrato' + (st ? ' (status ' + st + ')' : ' (não encontrado)') + '. Não ativei.';\n  }\n  it.resultado = it.texto;\n  out.push({ json: it });\n});\nreturn out;\n"
+      },
+      "name": "Fila: Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "81f39804-9857-5b87-84f7-9c51430bf7d8",
+      "position": [
+        6600,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "29c4692b-ff9e-508a-94ae-6b0592fbffb7",
+              "leftValue": "={{ $json.fazer }}",
+              "rightValue": "ativar",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Fila: Ativar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "27c7eeb0-9c08-5a17-90ec-fcd236d9e7bc",
+      "position": [
+        6820,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ixc.resolutto.com.br/webservice/v1/cliente_contrato_ativar_cliente",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "ixcsoft",
+              "value": "listar"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Fila: Ativar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "ixcApiAutomacao1",
+          "name": "IXC API (RESOLUTTO)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "9b2dfa3e-19fa-55a6-bad2-c6bdce33d36c",
+      "position": [
+        7040,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://ixc.resolutto.com.br/webservice/v1/cliente_contrato",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "ixcsoft",
+              "value": "listar"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Fila: Ativar?').item.json.corpo_reler) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 60000
+        }
+      },
+      "name": "Fila: Reler",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "ixcApiAutomacao1",
+          "name": "IXC API (RESOLUTTO)"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "2b4f16d7-57e0-508f-bf11-b83b914a6e24",
+      "position": [
+        7260,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- comum (inserido no início dos nós de código pelo gerar.py) ----\nfunction parseTolerante(v) {\n  if (v && typeof v === 'object' && v.data === undefined) return v;\n  const txt = v && typeof v === 'object' ? v.data : v;\n  const limpo = String(txt || '').replace(/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/g, '');\n  try { return JSON.parse(limpo); } catch (e) { return { erro_parse: 'JSON inválido: ' + e.message }; }\n}\nconst msgErro = (e) => typeof e === 'string' ? e : (e && (e.message || e.description)) || JSON.stringify(e);\nfunction falhou(r) {\n  if (!r) return 'sem resposta';\n  if (r.erro_parse) return r.erro_parse;\n  if (r.error) return msgErro(r.error);\n  if (r.type === 'error') return 'IXC recusou: ' + String(r.message || JSON.stringify(r)).slice(0, 300);\n  if (!Number.isFinite(Number(r.total))) return 'resposta inesperada (sem \"total\"): ' + JSON.stringify(r).slice(0, 200);\n  if (Number(r.total) > 0 && !Array.isArray(r.registros)) return 'IXC informou ' + r.total + ' registros mas não mandou a lista';\n  return '';\n}\nconst regs = (r) => Array.isArray(r && r.registros) ? r.registros : [];\nconst digitos = (s) => String(s || '').replace(/\\D/g, '');\nconst formatarDoc = (d) => d.length === 14 ? d.replace(/^(\\d{2})(\\d{3})(\\d{3})(\\d{4})(\\d{2})$/, '$1.$2.$3/$4-$5')\n  : d.length === 11 ? d.replace(/^(\\d{3})(\\d{3})(\\d{3})(\\d{2})$/, '$1.$2.$3-$4') : d;\nconst filtroIds = (tb, ids) => {\n  const v = [...new Set((ids || []).map(String).filter(x => /^\\d+$/.test(x) && x !== '0'))];\n  if (!v.length) return { TB: tb, OP: '=', P: '0' };\n  return v.length === 1 ? { TB: tb, OP: '=', P: v[0] } : { TB: tb, OP: 'IN', P: v.join(',') };\n};\nconst corpoIds = (tab, campo, ids) => ({ qtype: tab + '.id', query: '0', oper: '>', page: '1', rp: '5000',\n  sortname: tab + '.id', sortorder: 'asc', grid_param: JSON.stringify([filtroIds(tab + '.' + campo, ids)]) });\nconst VAZIO = (tab) => ({ qtype: tab + '.id', query: '0', oper: '=', page: '1', rp: '1' });\n// Campo do contrato na O.S.: o IXC usa id_contrato_kit (confirmado no painelixc); id_contrato fica de reserva.\nconst CAMPOS_CONTRATO_OS = ['id_contrato_kit', 'id_contrato'];\n// ---- fim do comum ----\n\n// Só é \"ativado\" se a releitura mostrar o contrato ativo.\nconst cfg = $('Config').first().json.cfg;\nconst dec = $('Fila: Ativar?').all(0), atv = $('Fila: Ativar').all(), rel = $input.all();\nreturn rel.map((r, i) => {\n  const it = { ...dec[i].json };\n  delete it.payload; delete it.corpo_reler;\n  const ra = parseTolerante(atv[i].json);\n  const ea = (ra && ra.type === 'error') ? String(ra.message || 'erro') : (ra && ra.erro_parse) ? ra.erro_parse : (ra && ra.error) ? msgErro(ra.error) : '';\n  const ct = regs(parseTolerante(r.json))[0];\n  const st = ct ? String(ct.status) : '?';\n  if (cfg.STATUS_ATIVO.includes(st)) {\n    it.status_novo = 'ativado';\n    it.texto = '✅ Contrato *' + it.id_contrato_res + '* ativado na RESOLUTTO (' + it.cliente + ').';\n  } else {\n    it.status_novo = 'pendente';\n    it.texto = '❌ Não consegui ativar o contrato ' + it.id_contrato_res + ' (' + it.cliente + '): continua \"' + st + '\"'\n      + (ea ? ' — ' + ea.slice(0, 200) : '') + '.\\nSegue pendente. Para tentar de novo: *sim ' + it.codigo + '*';\n  }\n  it.resultado = it.texto;\n  return { json: it };\n});\n"
+      },
+      "name": "Fila: Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "cce36240-2f65-5aeb-8a25-877e8a8b9f6f",
+      "position": [
+        7480,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.waha_url }}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $json.waha_session, chatId: $json.confirm_fone + '@c.us', text: $json.texto, linkPreview: false }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "name": "Fila: Enviar resultado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wahaApiKey01",
+          "name": "WAHA API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "2176f533-b5be-5e51-90fb-d7c127824b9e",
+      "position": [
+        7700,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- $1 id, $2 status novo, $3 resultado, $4 'sim' se a mensagem saiu. Nao passa por cima de resposta que chegou no meio.\nUPDATE ixc.ativ_pendentes SET status = $2, resultado = left($3, 300), mexido = now(),\n       avisado_em = CASE WHEN $4 = 'sim' THEN now() ELSE avisado_em END\n WHERE id = $1::bigint AND status IN ('pendente', 'ativando')\n",
+        "options": {
+          "queryReplacement": "={{ [$('Fila: Resultado').all()[$itemIndex].json.id, $('Fila: Resultado').all()[$itemIndex].json.status_novo, $('Fila: Resultado').all()[$itemIndex].json.resultado, $json.error ? 'nao' : 'sim'] }}"
+        }
+      },
+      "name": "Fila: Gravar resultado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "id": "f870373e-491e-55a6-a070-627a1a0db32a",
+      "position": [
+        7920,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.waha_url }}/api/sendText",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $json.waha_session, chatId: $json.confirm_fone + '@c.us', text: $json.texto, linkPreview: false }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "name": "Fila: Enviar aviso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "wahaApiKey01",
+          "name": "WAHA API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "e149908c-631d-50eb-9499-86a2d4b0b668",
+      "position": [
+        8140,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- $1 id, $2 status novo, $3 resultado, $4 'sim' se a mensagem saiu. Nao passa por cima de resposta que chegou no meio.\nUPDATE ixc.ativ_pendentes SET status = $2, resultado = left($3, 300), mexido = now(),\n       avisado_em = CASE WHEN $4 = 'sim' THEN now() ELSE avisado_em END\n WHERE id = $1::bigint AND status IN ('pendente', 'ativando')\n",
+        "options": {
+          "queryReplacement": "={{ [$('Fila: Ativar?').all(1)[$itemIndex].json.id, $('Fila: Ativar?').all(1)[$itemIndex].json.status_novo, $('Fila: Ativar?').all(1)[$itemIndex].json.resultado, $json.error ? 'nao' : 'sim'] }}"
+        }
+      },
+      "name": "Fila: Gravar aviso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres IXC State"
+        }
+      },
+      "id": "b3934efc-cf1a-573b-b691-10eb4c03bdd6",
+      "position": [
+        8360,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## IXC - Ativar contrato RESOLUTTO (espelho) v0.2.0\nO.S. \"Ativação Link Normal\" FINALIZADA na 4B/PONTO/CACTA/BUZZ + contrato da O.S. ATIVO na origem -> ativa o ÚNICO pré-contrato (P) do cliente de mesmo CNPJ/CPF na RESOLUTTO.\n\nModo no nó Config (MODO): NENHUM / SIMULAR / CONFIRMAR / REAL. CONFIRMAR e REAL só no n8n de PRODUÇÃO.\nCONFIRMAR: pergunta no WhatsApp (parâmetro ativ_confirm_fone) e ativa após \"sim <código>\".\nFonte: github.com/lucasdcs/N8N, pasta n8n/ativar-contrato (gerar.py). Não edite os nós de código aqui: mude o js/ e gere de novo.",
         "height": 220,
         "width": 520
       },
@@ -930,7 +1363,7 @@
       "main": [
         [
           {
-            "node": "OS 4B",
+            "node": "É a fila?",
             "type": "main",
             "index": 0
           }
@@ -1142,6 +1575,11 @@
             "node": "Ativar?",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Pendências",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -1185,6 +1623,163 @@
           }
         ]
       ]
+    },
+    "Pendências": {
+      "main": [
+        [
+          {
+            "node": "Gravar pendência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A cada 1 min": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É a fila?": {
+      "main": [
+        [
+          {
+            "node": "Fila: Buscar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OS 4B",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Buscar": {
+      "main": [
+        [
+          {
+            "node": "Fila: Preparar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Preparar": {
+      "main": [
+        [
+          {
+            "node": "Fila: Contrato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Contrato": {
+      "main": [
+        [
+          {
+            "node": "Fila: Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Decidir": {
+      "main": [
+        [
+          {
+            "node": "Fila: Ativar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Ativar?": {
+      "main": [
+        [
+          {
+            "node": "Fila: Ativar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fila: Enviar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Ativar": {
+      "main": [
+        [
+          {
+            "node": "Fila: Reler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Reler": {
+      "main": [
+        [
+          {
+            "node": "Fila: Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Resultado": {
+      "main": [
+        [
+          {
+            "node": "Fila: Enviar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Enviar resultado": {
+      "main": [
+        [
+          {
+            "node": "Fila: Gravar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fila: Enviar aviso": {
+      "main": [
+        [
+          {
+            "node": "Fila: Gravar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
@@ -1196,7 +1791,7 @@
   },
   "id": "ixcAtivContrEsp01",
   "meta": {
-    "versao": "0.1.0"
+    "versao": "0.2.0"
   },
   "tags": []
 }

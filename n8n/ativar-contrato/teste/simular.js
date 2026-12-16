@@ -100,7 +100,9 @@ async function rodar(modo, static_, extra = '') {
   const ordem = Object.keys(N).filter(n => !['Executar manualmente', 'A cada 10 min', 'Nota'].includes(n));
   // segue as conexões a partir do Config (cadeia linear até o IF)
   let nome = 'Config';
-  while (nome !== 'Ativar?') { cur_ = await run(nome, cur_); nome = wf.connections[nome].main[0][0].node; }
+  while (nome !== 'Ativar?') {
+    if (nome === 'É a fila?') { nome = wf.connections[nome].main[1][0].node; continue; }   // gatilho de 10 min / manual
+    cur_ = await run(nome, cur_); nome = wf.connections[nome].main[0][0].node; }
   const sim = cur_.filter(x => x.json.acao === 'ativar'), nao = cur_.filter(x => x.json.acao !== 'ativar');
   out['Ativar?'] = sim;
   let conf = [], rel = [];
@@ -150,6 +152,17 @@ const sit = (r) => Object.fromEntries([...r.rel.filter(x => !x.resumo), ...r.con
   ok(r.rel[0].ja_resolvidas === 2 && !s['4B:100'], '4B 100 e PONTO 201 não são relidas');
   ok(s['4B:105'] === 'ja_ativo', '4B 105 agora vê o contrato já ativo');
   ok(s['CACTA:302'] === 'erro', 'CACTA 302 tenta de novo');
+
+  console.log('6) CONFIRMAR (rodada de 10 min)');
+  DB = dados(); chamadas = []; st = {};
+  r = await rodar('CONFIRMAR', st); s = sit(r);
+  ok(s['4B:100'] === 'confirmar' && s['CACTA:302'] === 'confirmar', '4B 100 e CACTA 302 → confirmar');
+  ok(r.conf.length === 0 && !chamadas.some(c => /ativar/.test(c)), 'CONFIRMAR não ativa nada na rodada de 10 min');
+  ok(st.feitos['PONTO:201'] && !st.feitos['4B:100'], 'memória: já ativo sim, pendente não');
+
+  DB = dados(); chamadas = []; st = {};
+  r = await rodar('CONFIRMAR', st, 'MAX_ATIVACOES_RODADA: 1'); s = sit(r);
+  ok(s['4B:100'] === 'confirmar' && s['CACTA:302'] === 'confirmar', 'CONFIRMAR: o limite por rodada não deixa pendência antiga bloquear as novas');
 
   console.log('5) NENHUM');
   DB = dados(); chamadas = []; st = {};

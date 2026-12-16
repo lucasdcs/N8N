@@ -5,7 +5,7 @@ const dec = $('Ativar?').all(0), atv = $('Ativar RESOLUTTO').all(), rel = $input
 return rel.map((r, i) => {
   const it = { ...dec[i].json };
   const ra = parseTolerante(atv[i].json), rr = parseTolerante(r.json);
-  const ea = (ra && ra.type === 'error') ? String(ra.message || 'erro') : (ra && ra.erro_parse) ? ra.erro_parse : '';
+  const ea = (ra && ra.type === 'error') ? String(ra.message || 'erro') : (ra && ra.erro_parse) ? ra.erro_parse : (ra && ra.error) ? msgErro(ra.error) : '';
   const ct = regs(rr)[0];
   const st2 = ct ? String(ct.status) : '?';
   it.resposta_ixc = ra && ra.message ? String(ra.message).slice(0, 300) : '';

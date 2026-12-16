@@ -7,6 +7,8 @@ const PREFIXO = '🤖 FAC: ';
 const modo = String(C.modo || 'NENHUM').toUpperCase();
 const maxHora = parseInt(C.max_hora, 10);
 const base = { chatId: N.chatId, fone: N.fone, waha_url: C.waha_url, waha_session: C.waha_session, pergunta: N.texto.slice(0, 200) };
+// 0.6.10: dono = conversa do bot com ele mesmo OU o numero do parametro bot_dono_fone falando no particular com o bot
+const dono = N.self || C.eh_dono === true;
 const nada = () => [];
 const resp = (t, extra) => [{ json: Object.assign({}, base, { rota: 'texto', texto: PREFIXO + t }, extra || {}) }];
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -14,13 +16,41 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 // Resposta do proprio bot ou emoji/simbolo no comeco: ignora (evita laco na conversa com voce mesmo)
 if (/^[^\p{L}\p{N}]/u.test(N.texto)) return nada();
 
-// --- Comandos: so na conversa com voce mesmo (fromMe) ---
-const mc = N.self ? N.texto.match(/^fac\b[:,]?\s*([\s\S]*)$/i) : null;
+// --- Confirmacao de ativacao de contrato: "sim 1234" / "nao 1234", so do dono do bot.
+// Protecao: so vale com o codigo aleatorio da pergunta, e a resposta vai SEMPRE para o numero gravado no banco.
+const ma = dono ? N.texto.trim().match(/^(sim|s|n[aã]o|n)(?:\s+(\d{1,8}))?\s*[.!]?$/i) : null;
+if (ma && C.confirm_fone) {
+  let ativ = []; try { ativ = JSON.parse(String(C.ativ || '[]')); } catch (e) { ativ = []; }
+  const pend = ativ.filter(x => x.status === 'pendente');
+  const fixo = { chatId: C.confirm_fone + '@c.us', fone: C.confirm_fone, pergunta: '' };
+  const diz = (t, extra) => [{ json: Object.assign({}, base, fixo, { rota: 'texto', texto: '🤖 Ativação: ' + t }, extra || {}) }];
+  const grava = (t, sql, params) => diz(t, { rota: 'cmd', sql, params });
+  const lista = () => pend.map(x => '• contrato ' + x.contrato + ' (' + x.cliente + '): sim ' + x.codigo + ' ou não ' + x.codigo).join('\n');
+  const cod = ma[2] || '';
+  if (!cod) { if (pend.length) return diz('responda com o código.\n' + lista()); }
+  else if (ativ.length) {
+    if (Number(C.ativ_erros) >= 5) return diz('5 códigos errados em 24 h. Confirmações travadas até esse prazo passar.');
+    const alvo = ativ.find(x => x.codigo === cod);
+    if (!alvo) {
+      if (pend.some(x => x.contrato === cod)) return diz('use o código, não o número do contrato.\n' + lista());
+      return grava('código ' + cod + ' não encontrado.', 'INSERT INTO ixc.ativ_tentativas (codigo) VALUES ($1)', [cod]);
+    }
+    if (alvo.status !== 'pendente') return diz('o contrato ' + alvo.contrato + ' já está sendo ativado.');
+    const sim = /^s/i.test(ma[1]);
+    return grava(sim ? 'ok, vou ativar o contrato ' + alvo.contrato + ' (' + alvo.cliente + '). Aviso quando terminar.'
+                     : 'certo, não vou ativar o contrato ' + alvo.contrato + ' (' + alvo.cliente + ') e não pergunto de novo.',
+      "UPDATE ixc.ativ_pendentes SET status = $2, decidido_em = now(), mexido = now() WHERE codigo = $1 AND status = 'pendente'",
+      [cod, sim ? 'aprovado' : 'recusado']);
+  }
+}
+
+// --- Comandos: so do dono do bot ---
+const mc = dono ? N.texto.match(/^fac\b[:,]?\s*([\s\S]*)$/i) : null;
 if (mc) {
   const arg = norm(mc[1]).trim();
   const MODOS = { off: 'NENHUM', desligar: 'NENHUM', nenhum: 'NENHUM', eu: 'EU', on: 'LISTA', ligar: 'LISTA', lista: 'LISTA', todos: 'TODOS' };
-  const DESC = { NENHUM: 'desligado: ninguem recebe resposta', EU: 'so a conversa com voce mesmo', LISTA: 'tecnicos cadastrados e numeros liberados', TODOS: 'qualquer numero' };
-  const AJUDA = 'Comandos (so aqui, na conversa com voce mesmo):\n' +
+  const DESC = { NENHUM: 'desligado: ninguem recebe resposta', EU: 'so o dono do bot', LISTA: 'tecnicos cadastrados e numeros liberados', TODOS: 'qualquer numero' };
+  const AJUDA = 'Comandos (so o dono do bot):\n' +
     '• fac status\n• fac off | fac eu | fac lista | fac todos (fac on = lista)\n• fac liberar 41999990000 Nome\n• fac remover 41999990000\n• fac liberados';
   if (arg === '' || arg === 'ajuda') return resp(AJUDA);
   if (arg === 'status') {
@@ -54,13 +84,13 @@ if (mc) {
 
 // --- Pergunta: quem pode ---
 if (modo === 'NENHUM') return nada();
-const permitido = modo === 'TODOS' || N.self || (modo === 'LISTA' && (C.eh_cadastrado === true || C.eh_liberado === true));
-if (!N.self && !N.fone) {
+const permitido = modo === 'TODOS' || dono || (modo === 'LISTA' && (C.eh_cadastrado === true || C.eh_liberado === true));
+if (!dono && !N.fone) {
   // chat @lid sem telefone alternativo: so da para liberar quando o WAHA informar o numero; deixa rastro para diagnostico
   return modo === 'TODOS' ? nada() : [{ json: Object.assign({}, base, { rota: 'registrar', status: 'sem telefone', motivo: 'chat sem telefone identificavel (lid)', pergunta: '' }) }];
 }
 if (!permitido) return nada();                                      // fora da lista: silencio, nada gravado
-if (!N.self && maxHora > 0 && Number(C.respostas_hora) >= maxHora) {
+if (!dono && maxHora > 0 && Number(C.respostas_hora) >= maxHora) {
   return [{ json: Object.assign({}, base, { rota: 'registrar', status: 'limite', motivo: 'limite de ' + maxHora + ' respostas/hora' }) }];
 }
 const n = norm(N.texto);
@@ -84,7 +114,7 @@ const opcoesDe = (m) => (m.opcoes || []).map(o => {
 const numerado = (abertura, ops) => {
   if (!ops.length) return nada();
   // trava contra laco com respondedor automatico: menus nao contam no limite de entregas, mas tem teto proprio
-  if (!N.self && maxHora > 0 && Number(C.menus_hora) >= maxHora * 3) {
+  if (!dono && maxHora > 0 && Number(C.menus_hora) >= maxHora * 3) {
     return [{ json: Object.assign({}, base, { rota: 'registrar', status: 'limite', motivo: 'limite de ' + (maxHora * 3) + ' menus/hora' }) }];
   }
   const texto = comPrefixo(abertura) + '\n' + ops.map((o, i) => (i + 1) + ' - ' + o.rotulo).join('\n') + '\nResponda com o número.';
