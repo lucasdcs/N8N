@@ -320,3 +320,5 @@ html.pbot-escuro .page-body .pbot[data-tema-ativo="escuro"] { padding: 4px 2px; 
 /* 0.6.2: coluna "Enviado para" */
 .pbot-para { min-width: 150px; }
 .pbot-para-sim { color: var(--pbot-aviso); font-size: 12px; }
+/* 0.6.3: contatos do item do FAC */
+.pbot-contato-nome { flex: 1 1 0; min-width: 0; font-size: 13px; }

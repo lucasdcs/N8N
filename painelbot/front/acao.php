@@ -39,7 +39,7 @@
  * 0.5.1:
  *   workflow_rodar    {id}                        Operação > Editar      (webhook "Rodar agora (painel)" do whatsapp-ixc 0.6.5)
  *   base_criar        {dados}                     Parâmetros > Editar + Configuração > Atualizar do GLPI (nasce inativa)
- *   fac_item_salvar   {dados:{id,titulo,palavras,texto,ativo,ordem,pdf:{nome,base64},remover_pdf}}  FAC > Editar
+ *   fac_item_salvar   {dados:{id,titulo,palavras,texto,ativo,ordem,pdf:{nome,base64},remover_pdf,formato,contatos:[id]}}  FAC > Editar
  *   fac_item_ligar    {id, ativo}                 FAC > Editar
  *   fac_item_excluir  {id}                        FAC > Excluir
  *   fac_liberar       {fone, nome}                FAC > Editar
@@ -171,7 +171,11 @@ try {
         'tecnico_salvar'      => ['tecnico' => $ed->salvarTecnico(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [], !empty($corpo['novo']))],
         'tecnico_excluir'     => ['aviso' => $ed->excluirTecnico((string) ($corpo['empresa'] ?? ''), (string) ($corpo['id_func'] ?? ''))],
         'contato_salvar'      => ['id' => $ed->salvarContato(is_array($corpo['dados'] ?? null) ? $corpo['dados'] : [])],
-        'contato_excluir'     => (function () use ($ed, $id) { $ed->excluirContato($id); return ['excluido' => true]; })(),
+        'contato_excluir'     => (function () use ($ed, $id, $quem) {
+            $itens = (new Fac(new Bot(), mb_substr($quem, 0, 100)))->tirarContato($id);   // 0.6.3: sai também dos itens do FAC
+            $ed->excluirContato($id);
+            return ['excluido' => true, 'aviso' => $itens ? ' Saiu também do item do FAC: ' . implode(', ', $itens) . '.' : ''];
+        })(),
         'operacao_status'     => (function () {
             $sv = Servicos::daConfig();
             $sessao = (string) ((new Bot())->parametro('waha_session') ?? '');

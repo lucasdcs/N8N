@@ -10,6 +10,8 @@ no valor dos parâmetros, nos dados das bases (o token só se troca, nunca se l�
 
 ## O que tem
 
+**0.6.3** — **contatos no item do FAC**: escolha pessoa por pessoa entre os contatos de setor e o formato (**cartão**, um só; ou **texto**, um ou mais). Excluir um contato tira-o dos itens. Precisa do `banco/06_fac_contatos.sql` do whatsapp-ixc 0.6.12; sem ele, a aba funciona como antes.
+
 **0.6.2** — **Variáveis recolhidas** (clicar na linha expande); **paginação** com "por página" (10/25/50/100) em Variáveis, nas quatro listas do FAC e em Últimos envios; "Últimos envios" mostra os **últimos 3 meses** com a coluna **Enviado para** (número e nome, ou grupo e quem foi marcado). "Últimas respostas do FAC" passa de 60 para até 500 (3 meses). Não mexe no banco.
 
 **0.6.1** — **Menus numerados** na aba FAC (whatsapp-ixc 0.6.8, `04_fac_menus.sql`): criar, editar, excluir e desativar menus; mensagens de gatilho, texto de abertura e opções em ordem apontando para um item ou para outro menu, com prévia da mensagem. A mesma palavra/gatilho não pode ficar em dois lugares (o painel recusa e diz onde está). Menus enviados deixam de contar como "sem envio". Parâmetro `fac_menu_min` editável. Rode de novo o `sql/02`.

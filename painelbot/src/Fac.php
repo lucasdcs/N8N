@@ -22,6 +22,7 @@ final class Fac
     public const MAX_OPCOES = 20;
     public const MAX_ABERTURA = 1000;
     public const MAX_ROTULO = 60;
+    public const MAX_CONTATOS = 20;               // 0.6.3: contatos num item em formato texto
 
     public function __construct(private Bot $bot, private string $quem)
     {
@@ -178,6 +179,30 @@ final class Fac
         return (bool) $this->um("SELECT to_regclass('ixc.fac_menus') IS NOT NULL AND to_regclass('ixc.fac_opcoes') IS NOT NULL");
     }
 
+    /** 0.6.3: as colunas de contatos vêm do whatsapp-ixc 06_fac_contatos.sql (pode ainda não ter rodado). */
+    public function temContatos(): bool
+    {
+        return (int) $this->um("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'ixc' AND table_name = 'fac_artigos' AND column_name IN ('contatos', 'contatos_formato')") === 2;
+    }
+
+    /** Ids gravados em fac_artigos.contatos (ids de ixc.contatos_setor, na ordem de envio). @return list<int> */
+    private static function idsContatos(mixed $json): array
+    {
+        $l = json_decode((string) $json, true);
+        return is_array($l) ? array_values(array_map('intval', $l)) : [];
+    }
+
+    /** @return list<array<string,mixed>> Todos os contatos de setor, para a escolha pessoa por pessoa. */
+    private function contatosSetor(): array
+    {
+        $l = $this->pdo()->query("SELECT id, setor, nome, coalesce(fone, '') AS fone, ativo FROM ixc.contatos_setor ORDER BY setor, ordem, nome, id")->fetchAll();
+        foreach ($l as &$c) {
+            $c['id'] = (int) $c['id'];
+            $c['ativo'] = (bool) $c['ativo'];
+        }
+        return $l;
+    }
+
     /** @return list<array<string,mixed>> */
     private function menus(): array
     {
@@ -218,7 +243,9 @@ final class Fac
         if (!$this->instalado()) {
             return ['instalado' => false];
         }
-        $itens = $this->pdo()->query("SELECT id, titulo, palavras, texto, coalesce(arquivo_nome, '') AS arquivo_nome, coalesce(octet_length(arquivo), 0) AS bytes,
+        $temContatos = $this->temContatos();
+        $cols = $temContatos ? 'contatos, contatos_formato AS formato,' : "'[]' AS contatos, 'cartao' AS formato,";
+        $itens = $this->pdo()->query("SELECT id, titulo, palavras, texto, $cols coalesce(arquivo_nome, '') AS arquivo_nome, coalesce(octet_length(arquivo), 0) AS bytes,
                                              ativo, ordem, coalesce(atualizado_por, criado_por, '') AS por, to_char(atualizado, 'DD/MM/YYYY HH24:MI') AS em,
                                              (SELECT count(*) FROM ixc.fac_log l WHERE l.artigo_id = a.id AND l.status = 'enviado') AS enviados
                                         FROM ixc.fac_artigos a ORDER BY ordem, id")->fetchAll();
@@ -229,6 +256,7 @@ final class Fac
             $i['enviados'] = (int) $i['enviados'];
             $i['ativo'] = (bool) $i['ativo'];
             $i['palavras'] = self::pgLista((string) $i['palavras']);
+            $i['contatos'] = self::idsContatos($i['contatos']);
         }
         unset($i);
         $lib = $this->pdo()->query("SELECT fone, coalesce(nome, '') AS nome, coalesce(criado_por, '') AS por, to_char(criado_em, 'DD/MM/YYYY') AS em FROM ixc.fac_liberados ORDER BY nome, fone")->fetchAll();
@@ -249,6 +277,7 @@ final class Fac
             'max_hora' => (int) ($par['fac_max_hora'] ?? 6),
             'itens' => $itens,
             'menus' => $this->temMenus() ? $this->menus() : null,
+            'contatos' => $temContatos ? $this->contatosSetor() : null,
             'menus24' => (int) $resumo['menus24'],
             'liberados' => $lib,
             'log' => $log,
@@ -327,9 +356,18 @@ final class Fac
             throw new ErroDeUso('Alguma palavra já é do item "' . $outro . '". Cada palavra-chave fica em um só item (senão o bot não sabe qual mandar).');
         }
         $this->conferirComMenus($dig, $norm);
+        $contatos = $this->lerContatos($id, $d);   // null = não mexe nas colunas
 
-        $resumo = fn(string $t, array $p, string $arq, bool $a) => $t . ' | ' . implode(', ', $p) . ' | ' . ($arq !== '' ? $arq : 'sem PDF') . ' | ' . ($a ? 'ativo' : 'inativo');
-        $id = (int) $this->emTransacao(function (PDO $pdo) use ($id, $atual, $titulo, $dig, $norm, $texto, $ordem, $ativo, $novoPdf, $remover, $resumo) {
+        $resumo = fn(string $t, array $p, string $arq, bool $a, ?array $c = null) => $t . ' | ' . implode(', ', $p) . ' | ' . ($arq !== '' ? $arq : 'sem PDF') . ' | ' . ($a ? 'ativo' : 'inativo')
+            . ($c && $c[0] ? ' | contatos (' . $c[1] . '): ' . implode(', ', $c[0]) : '');
+        $antesContatos = null;
+        if ($contatos !== null && $id > 0) {
+            $st = $this->pdo()->prepare('SELECT contatos, contatos_formato FROM ixc.fac_artigos WHERE id = ?');
+            $st->execute([$id]);
+            $l = $st->fetch();
+            $antesContatos = [$this->nomesContatos(self::idsContatos($l['contatos'])), (string) $l['contatos_formato']];
+        }
+        $id = (int) $this->emTransacao(function (PDO $pdo) use ($id, $atual, $titulo, $dig, $norm, $texto, $ordem, $ativo, $novoPdf, $remover, $resumo, $contatos, $antesContatos) {
             if ($id > 0) {
                 $pdo->prepare('UPDATE ixc.fac_artigos SET titulo = ?, palavras = ?::text[], palavras_norm = ?::text[], texto = ?, ordem = ?, ativo = ?, atualizado_por = ?, atualizado = now() WHERE id = ?')
                     ->execute([$titulo, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $id]);
@@ -337,6 +375,9 @@ final class Fac
                 $st = $pdo->prepare('INSERT INTO ixc.fac_artigos (titulo, palavras, palavras_norm, texto, ordem, ativo, criado_por, atualizado_por) VALUES (?, ?::text[], ?::text[], ?, ?, ?, ?, ?) RETURNING id');
                 $st->execute([$titulo, self::pgArr($dig), self::pgArr($norm), $texto, $ordem, $ativo ? 'true' : 'false', $this->quem, $this->quem]);
                 $id = (int) $st->fetchColumn();
+            }
+            if ($contatos !== null) {
+                $pdo->prepare('UPDATE ixc.fac_artigos SET contatos = ?::jsonb, contatos_formato = ? WHERE id = ?')->execute([json_encode($contatos[0]), $contatos[1], $id]);
             }
             if ($novoPdf !== null) {
                 $f = fopen('php://memory', 'r+');
@@ -351,12 +392,92 @@ final class Fac
             } elseif ($remover) {
                 $pdo->prepare('UPDATE ixc.fac_artigos SET arquivo = NULL, arquivo_nome = NULL, arquivo_tipo = NULL WHERE id = ?')->execute([$id]);
             }
-            $antes = $atual ? $resumo((string) $atual['titulo'], self::pgLista((string) $atual['palavras']), (string) ($atual['arquivo_nome'] ?? ''), (bool) $atual['ativo']) : null;
+            $antes = $atual ? $resumo((string) $atual['titulo'], self::pgLista((string) $atual['palavras']), (string) ($atual['arquivo_nome'] ?? ''), (bool) $atual['ativo'], $antesContatos) : null;
             $arqDepois = $novoPdf !== null ? $novoPdf[1] : ($remover ? '' : (string) ($atual['arquivo_nome'] ?? ''));
-            $this->op()->registrar('fac_item', 'fac:' . $id, $antes, $resumo($titulo, $dig, $arqDepois, $ativo));
+            $depoisContatos = $contatos !== null ? [$this->nomesContatos($contatos[0]), $contatos[1]] : null;
+            $this->op()->registrar('fac_item', 'fac:' . $id, $antes, $resumo($titulo, $dig, $arqDepois, $ativo, $depoisContatos));
             return $id;
         });
         return ['id' => $id, 'novo' => $atual === null];
+    }
+
+    /**
+     * 0.6.3: valida contatos e formato. Devolve [ids na ordem de envio, formato] ou null quando não há o que gravar.
+     * Cartão leva um contato só; texto leva um ou mais.
+     * @param array<string,mixed> $d @return array{0:list<int>,1:string}|null
+     */
+    private function lerContatos(int $id, array $d): ?array
+    {
+        if (!array_key_exists('contatos', $d)) {
+            return null;
+        }
+        $formato = ($d['formato'] ?? '') === 'texto' ? 'texto' : 'cartao';
+        $ids = [];
+        foreach (is_array($d['contatos']) ? $d['contatos'] : [] as $v) {
+            $v = (int) $v;
+            if ($v > 0 && !in_array($v, $ids, true)) {
+                $ids[] = $v;
+            }
+        }
+        if (!$this->temContatos()) {
+            if ($ids) {
+                throw new ErroDeUso('O banco do bot ainda não guarda contatos no item: rode o banco/06_fac_contatos.sql do whatsapp-ixc 0.6.12.');
+            }
+            return null;
+        }
+        if (count($ids) > self::MAX_CONTATOS) {
+            throw new ErroDeUso('Contatos demais num item (até ' . self::MAX_CONTATOS . ').');
+        }
+        if ($formato === 'cartao' && count($ids) > 1) {
+            throw new ErroDeUso('No formato cartão vai um contato só. Para mandar ' . count($ids) . ' contatos, escolha o formato texto.');
+        }
+        foreach ($ids as $v) {
+            $st = $this->pdo()->prepare("SELECT nome, coalesce(fone, '') AS fone FROM ixc.contatos_setor WHERE id = ?");
+            $st->execute([$v]);
+            $c = $st->fetch();
+            if (!$c) {
+                throw new ErroDeUso('Um dos contatos escolhidos não existe mais. Recarregue a página.');
+            }
+            if ($c['fone'] === '') {
+                throw new ErroDeUso('O contato "' . $c['nome'] . '" está sem WhatsApp no cadastro.');
+            }
+        }
+        return [$ids, $formato];
+    }
+
+    /** @param list<int> $ids @return list<string> */
+    private function nomesContatos(array $ids): array
+    {
+        $st = $this->pdo()->prepare('SELECT nome FROM ixc.contatos_setor WHERE id = ?');
+        return array_map(function (int $id) use ($st) {
+            $st->execute([$id]);
+            $n = $st->fetchColumn();
+            return $n === false ? '#' . $id : (string) $n;
+        }, $ids);
+    }
+
+    /** Antes de excluir um contato: tira-o dos itens. Devolve os nomes dos itens de onde saiu. @return list<string> */
+    public function tirarContato(int $contatoId): array
+    {
+        if (!$this->instalado() || !$this->temContatos()) {
+            return [];
+        }
+        $st = $this->pdo()->prepare('SELECT id, titulo, contatos FROM ixc.fac_artigos ORDER BY ordem, id');
+        $st->execute();
+        $saiu = [];
+        foreach ($st->fetchAll() as $a) {
+            $ids = self::idsContatos($a['contatos']);
+            if (!in_array($contatoId, $ids, true)) {
+                continue;
+            }
+            $resta = array_values(array_diff($ids, [$contatoId]));
+            $this->emTransacao(function (PDO $pdo) use ($a, $ids, $resta) {
+                $pdo->prepare('UPDATE ixc.fac_artigos SET contatos = ?::jsonb, atualizado_por = ?, atualizado = now() WHERE id = ?')->execute([json_encode($resta), $this->quem, $a['id']]);
+                $this->op()->registrar('fac_item', 'fac:' . $a['id'], 'contatos: ' . implode(', ', $this->nomesContatos($ids)), 'contatos: ' . (implode(', ', $this->nomesContatos($resta)) ?: 'nenhum'));
+            });
+            $saiu[] = (string) $a['titulo'];
+        }
+        return $saiu;
     }
 
     public function ligarItem(int $id, bool $ativo): void

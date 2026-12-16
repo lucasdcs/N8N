@@ -1385,6 +1385,8 @@
         }
       } else if (c.tipo === 'opcoes') {
         inp = editorOpcoes(c, v || [], grade);   // 0.6.1 (menus do FAC)
+      } else if (c.tipo === 'contatos') {
+        inp = editorContatos(v || [], grade);    // 0.6.3 (contatos do item do FAC)
       } else if (c.tipo === 'lista' && c.linhas) {
         inp = el('textarea', 'form-control'); inp.rows = c.linhas; inp.value = v || '';
       } else if (c.tipo === 'textarea') {
@@ -1422,7 +1424,7 @@
         if (c.tipo === 'multi') o[k] = Array.prototype.filter.call(inp.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return x.value; });
         else if (c.tipo === 'horarios') { o[k] = {}; Array.prototype.forEach.call(inp.querySelectorAll('input'), function (x) { o[k][x.getAttribute('data-dia')] = x.value.trim(); }); }
         else if (c.tipo === 'pdf') o[k] = { pdf: inp._st.pdf, remover: inp._st.remover };
-        else if (c.tipo === 'opcoes') o[k] = inp._ler();
+        else if (c.tipo === 'opcoes' || c.tipo === 'contatos') o[k] = inp._ler();
         else if (c.tipo === 'check') o[k] = inp.querySelector('input').checked;
         else if (c.tipo === 'lista') o[k] = inp.value.split(/[,;\n]/).map(function (x) { return x.trim(); }).filter(Boolean);
         else o[k] = inp.value.trim();
@@ -1793,8 +1795,53 @@
     c.appendChild(ret); alvo.appendChild(c);
   }
 
+  // 0.6.3: contatos de setor que vão junto com o item, escolhidos um a um; a ordem da lista é a ordem de envio
+  function facContato(id) { var l = arr(dados.fac.contatos); for (var k = 0; k < l.length; k++) if (l[k].id === id) return l[k]; return null; }
+  function setorRot(s) { return { n2: 'Suporte N2', financeiro: 'Financeiro', comercial: 'Comercial', compras: 'Compras', rh: 'RH' }[s] || String(s).toUpperCase(); }
+  function editorContatos(valor, grade) {
+    var cx = el('div', 'pbot-opcoes'), lista = el('div', 'pbot-opcoes-lista'), previa = el('div', 'pbot-previa');
+    var add = el('select', 'form-select form-select-sm'); add.setAttribute('data-add', '1');
+    var sel = valor.filter(function (id) { return facContato(id); });
+    var formato = function () { var s = grade.querySelector('[data-k="formato"] select'); return s ? s.value : 'cartao'; };
+    function mover(i, j) { var x = sel[i]; sel[i] = sel[j]; sel[j] = x; atualizar(); }
+    function atualizar() {
+      lista.textContent = '';
+      sel.forEach(function (id, i) {
+        var c = facContato(id), r = el('div', 'pbot-opcao'); r.setAttribute('data-contato', id);
+        r.appendChild(el('span', 'pbot-opcao-n', (i + 1) + '.'));
+        r.appendChild(el('span', 'pbot-contato-nome', setorRot(c.setor) + ' · ' + c.nome + ' · ' + fone(c.fone) + (c.ativo ? '' : ' (inativo: o bot não manda)')));
+        var sobe = botao('ico', 'ti-arrow-up', null, 'Subir'), desce = botao('ico', 'ti-arrow-down', null, 'Descer'), tira = botao('ico perigo', 'ti-x', null, 'Tirar do item');
+        sobe.setAttribute('data-sobe', '1'); tira.setAttribute('data-tira', '1'); sobe.disabled = i === 0; desce.disabled = i === sel.length - 1;
+        sobe.addEventListener('click', function () { mover(i, i - 1); });
+        desce.addEventListener('click', function () { mover(i, i + 1); });
+        tira.addEventListener('click', function () { sel.splice(i, 1); atualizar(); });
+        r.appendChild(sobe); r.appendChild(desce); r.appendChild(tira); lista.appendChild(r);
+      });
+      add.textContent = '';
+      var vazio = el('option', null, '— acrescentar contato —'); vazio.value = ''; add.appendChild(vazio);
+      var grupos = {};
+      arr(dados.fac.contatos).forEach(function (c) {
+        if (sel.indexOf(c.id) >= 0 || !c.fone) return;
+        if (!grupos[c.setor]) { grupos[c.setor] = el('optgroup'); grupos[c.setor].label = setorRot(c.setor); add.appendChild(grupos[c.setor]); }
+        var op = el('option', null, c.nome + ' · ' + fone(c.fone) + (c.ativo ? '' : ' (inativo)')); op.value = c.id; grupos[c.setor].appendChild(op);
+      });
+      var vivos = sel.map(facContato).filter(function (c) { return c.ativo; });
+      previa.classList.toggle('pbot-excede', formato() === 'cartao' && sel.length > 1);
+      if (formato() === 'cartao' && sel.length > 1) previa.textContent = 'No cartão vai um contato só: tire os outros ou mude o formato para texto.';
+      else if (!vivos.length) previa.textContent = sel.length ? 'Nenhum contato ativo: o bot manda só o texto do item.' : 'Sem contatos: o bot manda só o texto do item.';
+      else if (formato() === 'cartao') previa.textContent = 'Depois do texto, vai o cartão de contato de ' + vivos[0].nome + ' (' + fone(vivos[0].fone) + ').';
+      else previa.textContent = 'Depois do texto, vai esta mensagem:\n🤖 FAC: Contatos\n' + vivos.map(function (c) { return '• ' + c.nome + ': ' + fone(c.fone); }).join('\n');
+    }
+    add.addEventListener('change', function () { if (add.value) { sel.push(+add.value); atualizar(); } });
+    cx.appendChild(lista); cx.appendChild(add); cx.appendChild(previa);
+    var sf = grade.querySelector('[data-k="formato"] select'); if (sf) sf.addEventListener('change', atualizar);
+    cx._ler = function () { return sel.slice(); };
+    atualizar();
+    return cx;
+  }
+
   function formFacItem(i) {
-    var f = dados.fac, novo = !i;
+    var f = dados.fac, novo = !i, temC = !!f.contatos;
     return formulario(novo ? 'Novo item do FAC' : 'Editar ' + i.titulo, [
       { k: 'titulo', rot: 'Nome do item', tipo: 'text', largo: true, dica: 'Só para vocês (ex.: Roteador TP-Link AC20).' },
       { k: 'arquivo', rot: 'PDF do manual (opcional)', tipo: 'pdf', largo: true, max_bytes: f.max_pdf },
@@ -1802,14 +1849,19 @@
         dica: 'É este texto que a pessoa recebe — curto, não o passo a passo (esse fica no PDF). Sem PDF pode ter até 3000 caracteres.' },
       { k: 'palavras', rot: 'Palavras que acionam (separadas por vírgula)', tipo: 'lista', largo: true,
         dica: 'Como a pessoa escreve: ax2s, tp-link, huawei. Sem acento nem maiúscula; mínimo 3 letras. Cada palavra fica em um só item.' },
+    ].concat(temC ? [
+      { k: 'formato', rot: 'Como mandar os contatos', tipo: 'select', opcoes: [['cartao', 'Cartão de contato (um só)'], ['texto', 'Texto com nome e número (um ou mais)']] },
+      { k: 'contatos', rot: 'Contatos que vão junto (cadastro em Técnicos e contatos)', tipo: 'contatos', largo: true },
+    ] : [], [
       { k: 'ordem', rot: 'Ordem na lista de itens', tipo: 'num', dica: 'A ordem dentro de um menu é definida no próprio menu (área Menus, abaixo).' },
       { k: 'ativo', rot: 'Ativo', tipo: 'check', texto: 'o bot pode mandar este item' },
-    ], novo ? { titulo: '', texto: '', palavras: '', ordem: (f.itens.length ? Math.max.apply(null, f.itens.map(function (x) { return x.ordem; })) + 1 : 1), ativo: true, arquivo: null }
-      : { titulo: i.titulo, texto: i.texto, palavras: i.palavras.join(', '), ordem: i.ordem, ativo: i.ativo, arquivo: i.arquivo_nome ? { nome: i.arquivo_nome, bytes: i.bytes } : null },
+    ]), novo ? { titulo: '', texto: '', palavras: '', ordem: (f.itens.length ? Math.max.apply(null, f.itens.map(function (x) { return x.ordem; })) + 1 : 1), ativo: true, arquivo: null, formato: 'cartao', contatos: [] }
+      : { titulo: i.titulo, texto: i.texto, palavras: i.palavras.join(', '), ordem: i.ordem, ativo: i.ativo, arquivo: i.arquivo_nome ? { nome: i.arquivo_nome, bytes: i.bytes } : null, formato: i.formato, contatos: i.contatos },
     function (d) {
       var a = d.arquivo || {};
       var corpo = { id: novo ? 0 : i.id, titulo: d.titulo, texto: d.texto, palavras: d.palavras, ordem: d.ordem, ativo: d.ativo, remover_pdf: !!a.remover };
       if (a.pdf) corpo.pdf = a.pdf;
+      if (temC) { corpo.formato = d.formato; corpo.contatos = d.contatos; }
       return post('fac_item_salvar', { dados: corpo }).then(function (j) {
         if (j.ok) j.msg = 'Item "' + d.titulo + '" ' + (novo ? 'criado.' : 'salvo.') + ' O bot usa na próxima mensagem.' + (novo && f.menus ? ' Para ele aparecer numa lista numerada, acrescente-o em um menu.' : '');
         return j;
@@ -1817,10 +1869,18 @@
     });
   }
 
+  function facContatosCel(i) {
+    var l = arr(i.contatos).map(facContato).filter(Boolean);
+    if (!l.length) return '—';
+    var s = el('span', null, (i.formato === 'texto' ? 'texto: ' : 'cartão: ') + facCorta(l.map(function (c) { return c.nome; }).join(', '), 50));
+    s.title = l.map(function (c) { return setorRot(c.setor) + ' · ' + c.nome + (c.ativo ? '' : ' (inativo)'); }).join('\n');
+    return s;
+  }
+
   function facItens(f) {
     var ed = pode('fac', 'editar'), ex = pode('fac', 'excluir');
     barra('pbot-fac-itens', 'Novo item', ed ? function () { formFacItem(null); } : null);
-    tabelaPag($('pbot-fac-itens'), ['Ordem', 'Item', 'Palavras', 'Texto enviado', 'PDF', 'Enviados', 'Ativo'].concat(ed || ex ? [''] : []),
+    tabelaPag($('pbot-fac-itens'), ['Ordem', 'Item', 'Palavras', 'Texto enviado', 'PDF', 'Contatos', 'Enviados', 'Ativo'].concat(ed || ex ? [''] : []),
       arr(f.itens), function (i) {
         var at = botao('ico', i.ativo ? 'ti-toggle-right-filled' : 'ti-toggle-left', null, i.ativo ? 'Desativar' : 'Ativar');
         at.style.color = i.ativo ? '#16a34a' : '#64748b'; at.setAttribute('data-ligar', i.id);
@@ -1828,7 +1888,7 @@
           at.disabled = true;
           post('fac_item_ligar', { id: i.id, ativo: !i.ativo }).then(function (j) { if (!j.ok) { avisoTopo(false, j.erro); at.disabled = false; return; } avisoTopo(true, '"' + i.titulo + '" ' + (i.ativo ? 'desativado' : 'ativado') + '.'); carregar(); });
         }); else at.disabled = true;
-        var l = [i.ordem, i.titulo, i.palavras.join(', '), facCorta(i.texto, 90), i.arquivo_nome ? i.arquivo_nome + ' · ' + facMB(i.bytes) : pill('só texto', '#64748b'), i.enviados, at];
+        var l = [i.ordem, i.titulo, i.palavras.join(', '), facCorta(i.texto, 90), i.arquivo_nome ? i.arquivo_nome + ' · ' + facMB(i.bytes) : pill('só texto', '#64748b'), facContatosCel(i), i.enviados, at];
         if (ed || ex) l.push(acoesLinha(ed, ex, function () { formFacItem(i); }, function (x) { excluirEm('fac_item_excluir', { id: i.id }, 'Item "' + i.titulo + '" excluído.', x); }, i.titulo));
         return l;
       }, 'Nenhum item. Clique em "Novo item" para cadastrar o primeiro manual.');

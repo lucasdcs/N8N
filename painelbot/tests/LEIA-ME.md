@@ -14,6 +14,8 @@ Postgres de teste (socket/porta em `PGH`/`PGP`, padrão `/tmp/pg` e `5499`), usu
 | `tela-fac.js` | 0.6.0: aba FAC no jsdom (modo, TODOS com confirmação, item com PDF, remover PDF, liberados, log, só leitura, servidor recusa sem o direito) |
 | `teste-menus.php` | 0.6.1: `Fac` menus (criar, editar, gatilho único entre menus e itens, opções, submenu, ligar, excluir, resumo do cartão) e o caso sem o `04_fac_menus.sql` (`SEM_MENUS=1` + argumento `sem`). `fac-menus-bot.sql` é cópia do `04_fac_menus.sql` do whatsapp-ixc 0.6.8 |
 | `tela-menus.js` | 0.6.1: tela de Menus no jsdom; com `BOT=<pasta com FAC_Carregar.sql e FAC_Decidir.js>` confere o que o bot responde com o que a tela gravou |
+| `teste-contatos.php` | 0.6.3: contatos no item do FAC (formato, ordem, validações, auditoria, excluir contato) e o caso sem o `06_fac_contatos.sql` (`SEM_CONTATOS=1` + argumento `sem`). `fac-contatos-bot.sql` é cópia do 06 do whatsapp-ixc 0.6.12 |
+| `tela-contatos.js` | 0.6.3: escolha de formato e contatos na janela do item, no jsdom |
 | `teste-envios.php` | 0.6.2: `Bot::envios` (3 meses, paginação, destino por número/grupo, marcados) |
 | `tela-paginas.js` | 0.6.2: paginação (Variáveis, FAC, Últimos envios), variáveis recolhíveis e coluna "Enviado para" |
 | `tela-mensagens.js` | `public/js/painel.js` no jsdom, gravando pelo `front/acao.php` real (GLPI simulado em `glpi-simulado.php`, servido por `servidor-teste.php`) |
@@ -30,6 +32,9 @@ node tests/tela-operacao.js
 tests/teste-alertas-banco.sh                        # recria o banco sozinho
 tests/reset-banco-fac.sh && php tests/teste-fac.php
 tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-fac.js   # com o servidor 8765 no ar
+tests/reset-banco-fac.sh && php tests/teste-contatos.php
+SEM_CONTATOS=1 tests/reset-banco-fac.sh && php tests/teste-contatos.php sem
+tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-contatos.js               # com o servidor 8765 no ar
 tests/reset-banco-fac.sh && php tests/teste-menus.php
 SEM_MENUS=1 tests/reset-banco-fac.sh && php tests/teste-menus.php sem
 tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-menus.js                 # com o servidor 8765 no ar
