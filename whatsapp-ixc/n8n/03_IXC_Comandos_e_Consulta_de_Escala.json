@@ -232,12 +232,12 @@
    "waitBetweenTries": 3000,
    "onError": "continueRegularOutput",
    "position": [
-    660,
+    1100,
     1500
    ],
    "parameters": {
     "method": "POST",
-    "url": "={{ $('Carregar Parametros').first().json.waha_url }}/api/sendText",
+    "url": "={{ $('Carregar Parametros').first().json.waha_url }}{{ $json.endpoint }}",
     "sendHeaders": true,
     "headerParameters": {
      "parameters": [
@@ -249,9 +249,15 @@
     },
     "sendBody": true,
     "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify(Object.assign({ session: $('Carregar Parametros').first().json.waha_session, chatId: $json.grupo, text: $json.resposta, linkPreview: false }, ($json.quoted && $json.quoted.key && $json.quoted.key.id) ? { reply_to: $json.quoted.key.id } : {}, ($json.mentioned || []).length ? { mentions: $json.mentioned.map(f => String(f).replace(/\\D/g, '') + '@c.us') } : {})) }}",
+    "jsonBody": "={{ $json.corpo }}",
     "options": {
-     "timeout": 30000
+     "timeout": 30000,
+     "batching": {
+      "batch": {
+       "batchSize": 1,
+       "batchInterval": 800
+      }
+     }
     },
     "authentication": "genericCredentialType",
     "genericAuthType": "httpHeaderAuth"
@@ -294,6 +300,41 @@
      "name": "Postgres IXC State"
     }
    }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "-- 0.6.13: figurinha da mensagem nova (Painel do Bot 0.6.4). Sem figurinha: nenhuma linha (alwaysOutputData = item vazio).\nSELECT ordem, replace(encode(webp, 'base64'), E'\\n', '') AS b64 FROM ixc.mensagens_figurinha WHERE chave = $1",
+    "options": {
+     "queryReplacement": "={{ [$('Escala: Montar Resposta').first().json.resposta_chave || '-'] }}"
+    }
+   },
+   "name": "Figurinha: Buscar",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    660,
+    1500
+   ],
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput",
+   "credentials": {
+    "postgres": {
+     "name": "Postgres IXC State"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// Workflow: WhatsApp - Comandos ixc e consulta de escala (WAHA)\n// No: Escala: Montar Envios\n\n// 0.6.13 (Painel do Bot 0.6.4): FIGURINHA da mensagem nova (resp.N), antes ou depois do texto.\n// Entra a linha de \"Figurinha: Buscar\" (ordem, b64): vazia quando a resposta nao tem figurinha, com \"error\" se o banco ainda\n// nao tem a tabela (painelbot sql/01 da 0.6.4). Nos dois casos sai so o texto, como antes.\n// Sai 1 item por mensagem, na ordem de envio; \"Escala: Responder\" manda um de cada vez (lotes de 1, com intervalo).\nconst R = $('Escala: Montar Resposta').first().json;\nconst P = $('Carregar Parametros').first().json;\nconst f = ($input.first() && $input.first().json) || {};\nconst texto = { tipo: 'texto', endpoint: '/api/sendText', corpo: JSON.stringify(Object.assign(\n  { session: P.waha_session, chatId: R.grupo, text: R.resposta, linkPreview: false },\n  (R.quoted && R.quoted.key && R.quoted.key.id) ? { reply_to: R.quoted.key.id } : {},\n  (R.mentioned || []).length ? { mentions: R.mentioned.map(x => String(x).replace(/\\D/g, '') + '@c.us') } : {})) };\nconst out = [texto];\nconst b64 = String(f.b64 || '').replace(/\\s+/g, '');\nif (R.resposta_chave && !f.error && b64) {\n  // WAHA /api/sendSticker: so WebP (o painel ja converte para 512x512); figurinha nao tem legenda nem citacao\n  const fig = { tipo: 'figurinha', endpoint: '/api/sendSticker', corpo: JSON.stringify({ session: P.waha_session, chatId: R.grupo, file: { mimetype: 'image/webp', data: b64 } }) };\n  if (f.ordem === 'antes') out.unshift(fig); else out.push(fig);\n}\nreturn out.map(j => ({ json: j }));\n"
+   },
+   "name": "Escala: Montar Envios",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    1500
+   ]
   }
  ],
  "connections": {
@@ -389,7 +430,7 @@
    "main": [
     [
      {
-      "node": "Escala: Responder",
+      "node": "Figurinha: Buscar",
       "type": "main",
       "index": 0
      }
@@ -428,6 +469,28 @@
      },
      {
       "node": "Escala: Filtrar Pergunta",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Figurinha: Buscar": {
+   "main": [
+    [
+     {
+      "node": "Escala: Montar Envios",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Escala: Montar Envios": {
+   "main": [
+    [
+     {
+      "node": "Escala: Responder",
       "type": "main",
       "index": 0
      }

@@ -20,6 +20,8 @@ navegador ──► ixc-simulador:3999 (tela de grupos + IXC simulado)
 | `instalar.sh` / `remover.sh` | Instala/atualiza tudo no servidor de teste (recusa rodar na produção) / remove. |
 | `check/` | `teste_api.js` (26), `teste_e2e.js` (15, com n8n de verdade), `teste_painel.js` (texto editado no painel vale no aviso), `teste_12x36.js` (5: nome do cadastro no 12x36, resumo do botão). |
 
+**whatsapp-ixc 0.6.13** — `/api/sendSticker` (figurinha das mensagens novas do Painel do Bot 0.6.4) aparece como imagem na conversa.
+
 **0.3.0** — `/api/sendContactVcard` mostra os cartões de contato do FAC (whatsapp-ixc 0.6.12).
 
 **0.2.0** — **FAC** (whatsapp-ixc 0.6.8): conversas particulares "📘 FAC" (você mesmo, número de fora, um técnico) vão para o `[SIM]` 07 (`/webhook/sim-fac-whatsapp`); `/api/sendFile` mostra nome e tamanho do PDF (o arquivo não é guardado). `gerar_sim_fac.py` gera o `[SIM]` 07 e `instalar-fac.sh` atualiza um simulador já instalado (o workflow é publicado pela tela: publicar por comando só vale após reiniciar o n8n). Conferido com n8n 2.35.7.

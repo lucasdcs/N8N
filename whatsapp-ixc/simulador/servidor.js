@@ -321,6 +321,7 @@ const srv = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/sendFile') { const [s, o] = wahaEnvio('arquivo', await lerCorpo(req)); return enviar(res, s, o); }
     if (req.method === 'POST' && p === '/api/sendContactVcard') { const [s, o] = wahaEnvio('contato', await lerCorpo(req)); return enviar(res, s, o); }
     if (req.method === 'POST' && p === '/api/sendImage') { const [s, o] = wahaEnvio('imagem', await lerCorpo(req)); return enviar(res, s, o); }
+    if (req.method === 'POST' && p === '/api/sendSticker') { const [s, o] = wahaEnvio('imagem', await lerCorpo(req)); return enviar(res, s, o); }   // whatsapp-ixc 0.6.13: figurinha (WebP) aparece como imagem
     if (p === '/api/contacts/check-exists') {
       const f = String(u.searchParams.get('phone') || '').replace(/\D/g, '');
       const existe = f.length >= 12 && !/^5500/.test(f) && !f.endsWith('0000000');
