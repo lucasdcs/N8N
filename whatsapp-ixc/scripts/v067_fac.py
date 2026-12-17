@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""whatsapp-ixc 0.6.7 e 0.6.8 - gera n8n/07_FAC_Atendimento_WhatsApp.json a partir de fontes/07_FAC_Atendimento/.
+"""whatsapp-ixc 0.6.7, 0.6.8 e 0.6.12 - gera n8n/07_FAC_Atendimento_WhatsApp.json a partir de fontes/07_FAC_Atendimento/.
 Uso: python3 scripts/v067_fac.py <pasta whatsapp-ixc>   (le fontes/, escreve n8n/)"""
 import json, os, sys, uuid
 raiz = sys.argv[1] if len(sys.argv) > 1 else '.'
@@ -45,7 +45,14 @@ add('FAC: PDF falhou?', 'n8n-nodes-base.if', 2, {'conditions': {'options': opts,
     {'id': str(uuid.uuid5(uuid.NAMESPACE_DNS, 'fac-falhou')), 'leftValue': '={{ $json.falhou }}', 'rightValue': '', 'operator': {'type': 'boolean', 'operation': 'true', 'singleValue': True}}], 'combinator': 'and'}, 'options': {}}, 2340, 420)
 code('FAC: Montar Log', 'FAC_Montar_Log.js', 2600, 300)
 pg('FAC: Registrar', "INSERT INTO ixc.fac_log (fone, artigo_id, status, motivo, pergunta) VALUES (NULLIF($1, ''), NULLIF($2, '')::int, $3, NULLIF($4, ''), NULLIF(left($5, 200), ''))",
-   "={{ [$json.fone, String($json.artigo_id || ''), $json.status, $json.motivo, $json.pergunta] }}", 2860, 300)
+   "={{ [$json.fone, String($json.artigo_id || ''), $json.status, $json.motivo, $json.pergunta] }}", 2860, 300, alwaysOutputData=True)
+# 0.6.12: contatos do item, depois da resposta registrada
+code('FAC: Montar Contatos', 'FAC_Montar_Contatos.js', 3120, 300)
+http('FAC: Enviar Contatos', "={{ " + D + ".waha_url + $json.endpoint }}", "={{ $json.corpo }}", 3380, 300, 30000, onError='continueRegularOutput')
+code('FAC: Conferir Contatos', 'FAC_Conferir_Contatos.js', 3640, 300)
+http('FAC: Contatos em Texto', "={{ " + D + ".waha_url }}/api/sendText", "={{ $json.corpo }}", 3900, 200, 30000, onError='continueRegularOutput')
+pg('FAC: Registrar Falha Contatos', next(n for n in nodes if n['name'] == 'FAC: Registrar')['parameters']['query'],
+   "={{ [$json.fone, String($json.artigo_id || ''), $json.status, $json.motivo, $json.pergunta] }}", 3900, 420)
 
 L = lambda *a: {'main': [[{'node': n, 'type': 'main', 'index': 0} for n in a]]}
 conn = {
@@ -56,6 +63,8 @@ conn = {
   'FAC: Buscar PDF': L('FAC: Montar Arquivo'), 'FAC: Montar Arquivo': L('FAC: Enviar Arquivo'), 'FAC: Enviar Arquivo': L('FAC: Conferir Envio'), 'FAC: Conferir Envio': L('FAC: PDF falhou?'),
   'FAC: PDF falhou?': {'main': [[{'node': 'FAC: Enviar Texto', 'type': 'main', 'index': 0}], [{'node': 'FAC: Montar Log', 'type': 'main', 'index': 0}]]},
   'FAC: Montar Log': L('FAC: Registrar'),
+  'FAC: Registrar': L('FAC: Montar Contatos'), 'FAC: Montar Contatos': L('FAC: Enviar Contatos'), 'FAC: Enviar Contatos': L('FAC: Conferir Contatos'),
+  'FAC: Conferir Contatos': L('FAC: Contatos em Texto', 'FAC: Registrar Falha Contatos'),
 }
 wf = {'name': 'WhatsApp - FAC atendimento no particular (WAHA)', 'nodes': nodes, 'connections': conn, 'settings': {'executionOrder': 'v1'}, 'active': False}
 os.makedirs(os.path.join(raiz, 'n8n'), exist_ok=True)

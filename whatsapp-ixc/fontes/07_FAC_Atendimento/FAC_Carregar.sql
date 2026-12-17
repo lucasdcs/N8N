@@ -11,7 +11,11 @@ SELECT max(CASE WHEN p.chave = 'waha_url' THEN p.valor END)     AS waha_url,
        (SELECT count(*) FROM ixc.fac_log g WHERE g.fone = $1 AND g.status = 'enviado' AND g.ts > now() - interval '1 hour')::int AS respostas_hora,
        (SELECT count(*) FROM ixc.fac_log g WHERE g.fone = $1 AND g.status = 'menu' AND g.ts > now() - interval '1 hour')::int AS menus_hora,
        (SELECT coalesce(json_agg(json_build_object('id', a.id, 'titulo', a.titulo, 'palavras', a.palavras_norm, 'texto', a.texto,
-                                                   'tem_arquivo', a.arquivo IS NOT NULL) ORDER BY a.ordem, a.id), '[]'::json)::text
+                                                   'tem_arquivo', a.arquivo IS NOT NULL,
+                                                   'formato', a.contatos_formato,
+                                                   'contatos', (SELECT coalesce(json_agg(json_build_object('nome', c.nome, 'fone', c.fone) ORDER BY e.ord), '[]'::json)
+                                                                  FROM jsonb_array_elements_text(a.contatos) WITH ORDINALITY AS e(v, ord)
+                                                                  JOIN ixc.contatos_setor c ON c.id::text = e.v AND c.ativo AND coalesce(c.fone, '') <> '')) ORDER BY a.ordem, a.id), '[]'::json)::text
           FROM ixc.fac_artigos a WHERE a.ativo) AS artigos,
        (SELECT coalesce(json_agg(json_build_object('id', m.id, 'nome', m.nome, 'gatilhos', m.gatilhos_norm, 'texto', m.texto,
                  'opcoes', (SELECT coalesce(json_agg(json_build_object('rotulo', o.rotulo, 'a', o.artigo_id, 'm', o.submenu_id) ORDER BY o.ordem, o.id), '[]'::json)

@@ -75,7 +75,7 @@ function desenharConversa() {
       ${q ? `<div class="citado"><b>${esc(q.fromMe ? 'Bot' : (q.nome || q.de))}</b><br>${esc(String(q.texto).slice(0, 160))}</div>` : (m.reply_to ? '<div class="citado">(respondendo a uma mensagem)</div>' : '')}
       ${m.imagem ? `<img class="img" src="${esc(m.imagem)}" alt="imagem">` : ''}
       ${m.arquivo ? `<div class="citado">📎 <b>${esc(m.arquivo.nome)}</b> · ${(m.arquivo.bytes / 1048576).toFixed(1).replace('.', ',')} MB (PDF enviado)</div>` : ''}
-      <div class="texto">${formatar(m)}</div>
+      ${m.contatos ? m.contatos.map(c => `<div class="citado">👤 <b>${esc(c.nome)}</b><br>${esc(c.fone)} (cartão de contato)</div>`).join('') : `<div class="texto">${formatar(m)}</div>`}
       <div class="meta">${m.n8n_erro ? `<span class="erro" title="${esc(m.n8n_erro)}">⚠ n8n: ${esc(m.n8n_erro).slice(0, 90)}</span> ` : ''}${hora(m.t)} ${m.fromMe ? '' : `<a href="#" class="responder" data-id="${esc(m.id)}">responder</a>`}</div></div>`;
   }).join('') || '<p class="vazio">Sem mensagens ainda. Escreva abaixo.</p>';
   if (embaixo || S.rolar) { box.scrollTop = box.scrollHeight; S.rolar = false; }

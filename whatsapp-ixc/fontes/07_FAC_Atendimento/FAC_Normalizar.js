@@ -14,7 +14,8 @@ const jidFrom = String(p.from || '');
 const jidTo = String(p.to || '');
 const jid = fromMe ? (jidTo || jidFrom) : jidFrom;               // a conversa: o outro lado (ou voce mesmo)
 if (!jid || /@(g\.us|broadcast|newsletter)$/.test(jid) || jid === 'status@broadcast') return [];
-const digitos = (s) => String(s || '').replace(/@.*$/, '').replace(/\D/g, '');
+// 0.6.11 (SCDell): aparelho conectado chega como <fone>:18@s.whatsapp.net; o sufixo ":18" nao faz parte do numero
+const digitos = (s) => String(s || '').replace(/[:@].*$/, '').replace(/\D/g, '');
 const ehFone = (s) => /@(c\.us|s\.whatsapp\.net)$/.test(String(s || ''));
 // telefone do outro lado: o proprio jid (@c.us) ou o alternativo que o WAHA/GOWS informa quando o chat vem como @lid
 const candidatos = fromMe ? [jidTo, jidFrom, info.RecipientAlt, info.ChatAlt] : [jidFrom, info.SenderAlt, info.ChatAlt, p.participant];

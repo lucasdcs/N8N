@@ -15,6 +15,8 @@ const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-
 
 // Resposta do proprio bot ou emoji/simbolo no comeco: ignora (evita laco na conversa com voce mesmo)
 if (/^[^\p{L}\p{N}]/u.test(N.texto)) return nada();
+// 0.6.12: cartao de contato (enviado pelo bot ou por alguem) nao e pergunta; sem isto o cartao poderia acionar o proprio item
+if (/^BEGIN:VCARD/i.test(N.texto)) return nada();
 
 // --- Confirmacao de ativacao de contrato: "sim 1234" / "nao 1234", so do dono do bot.
 // Protecao: so vale com o codigo aleatorio da pergunta, e a resposta vai SEMPRE para o numero gravado no banco.
@@ -102,7 +104,8 @@ const artigos = lista(C.artigos);
 const menus = lista(C.menus);
 const comPrefixo = (t) => (/^🤖/u.test(t) ? t : PREFIXO + t);
 
-const entregar = (a) => [{ json: Object.assign({}, base, { rota: a.tem_arquivo ? 'arquivo' : 'texto', texto: comPrefixo(a.texto), artigo_id: a.id }) }];
+const entregar = (a) => [{ json: Object.assign({}, base, { rota: a.tem_arquivo ? 'arquivo' : 'texto', texto: comPrefixo(a.texto), artigo_id: a.id,
+  contatos: Array.isArray(a.contatos) ? a.contatos : [], formato: a.formato === 'texto' ? 'texto' : 'cartao' }) }];
 
 // Opcoes validas de um menu (item ou submenu desativado/apagado nao aparece)
 const opcoesDe = (m) => (m.opcoes || []).map(o => {

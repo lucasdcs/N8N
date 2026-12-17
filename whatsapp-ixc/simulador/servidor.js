@@ -8,7 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Client } = require('pg');
 
-const VERSAO = '0.2.0';
+const VERSAO = '0.3.0';
 const PORTA = +process.env.PORTA || 3999;
 const SENHA = process.env.SIM_SENHA || '';
 const N8N = String(process.env.N8N_URL || 'http://n8n-compose-n8n-1:5678').replace(/\/+$/, '');
@@ -199,7 +199,10 @@ function wahaEnvio(tipo, b) {
   const id = 'true_' + chat + '_' + idWa();
   // 0.2.0: sendFile guarda só nome e tamanho (o PDF não fica no simulador)
   if (tipo === 'arquivo' && !(b.file && b.file.data)) return [400, { statusCode: 400, message: 'sendFile sem arquivo' }];
-  const m = { id, chat, de: BOT.fone, nome: BOT.nome, fromMe: true, texto: tipo === 'texto' ? String(b.text || '') : String(b.caption || ''),
+  // 0.3.0: cartão de contato (WF 07)
+  const contatos = tipo === 'contato' && Array.isArray(b.contacts) ? b.contacts.slice(0, 20).map(c => ({ nome: String(c.fullName || '').slice(0, 80), fone: String(c.phoneNumber || '').slice(0, 30) })) : null;
+  if (tipo === 'contato' && !(contatos && contatos.length)) return [400, { statusCode: 400, message: 'sendContactVcard sem contatos' }];
+  const m = { id, chat, de: BOT.fone, nome: BOT.nome, fromMe: true, contatos, texto: tipo === 'texto' ? String(b.text || '') : tipo === 'contato' ? contatos.map(c => '👤 ' + c.nome).join('\n') : String(b.caption || ''),
     arquivo: tipo === 'arquivo' ? { nome: String(b.file.filename || 'arquivo').slice(0, 120), bytes: Buffer.from(String(b.file.data), 'base64').length } : null,
     imagem: tipo === 'imagem' && b.file ? (b.file.data ? 'data:' + (b.file.mimetype || 'image/png') + ';base64,' + b.file.data : (b.file.url || '')) : null,
     mentions: Array.isArray(b.mentions) ? b.mentions.map(String) : [], reply_to: b.reply_to || null, sessao: b.session || '' };
@@ -316,6 +319,7 @@ const srv = http.createServer(async (req, res) => {
     if (p === '/saude' || p === '/api/server/status') return enviar(res, 200, { ok: true, simulador: VERSAO });
     if (req.method === 'POST' && p === '/api/sendText') { const [s, o] = wahaEnvio('texto', await lerCorpo(req)); return enviar(res, s, o); }
     if (req.method === 'POST' && p === '/api/sendFile') { const [s, o] = wahaEnvio('arquivo', await lerCorpo(req)); return enviar(res, s, o); }
+    if (req.method === 'POST' && p === '/api/sendContactVcard') { const [s, o] = wahaEnvio('contato', await lerCorpo(req)); return enviar(res, s, o); }
     if (req.method === 'POST' && p === '/api/sendImage') { const [s, o] = wahaEnvio('imagem', await lerCorpo(req)); return enviar(res, s, o); }
     if (p === '/api/contacts/check-exists') {
       const f = String(u.searchParams.get('phone') || '').replace(/\D/g, '');
