@@ -101,7 +101,7 @@ final class Editor
         if (!$r) {
             throw new ErroDeUso('Mensagem não encontrada (pode ter sido excluída por outra pessoa). Recarregue a página.');
         }
-        return Bot::linhaMensagem($r);
+        return $this->bot->comFigurinhas([Bot::linhaMensagem($r)])[0];   // 0.6.4: + figurinha
     }
 
     /** Grava o texto (igual ao padrão = volta a seguir o padrão). @return array<string,mixed> */
@@ -519,11 +519,16 @@ final class Editor
         return '{' . implode(',', array_map(fn($x) => '"' . str_replace(['\\', '"'], ['\\\\', '\\"'], (string) $x) . '"', $l)) . '}';
     }
 
-    /** @param list<string>|string $frases @return array<string,mixed> */
-    public function criarNova(string $titulo, string $texto, array|string $frases, string $grupos): array
+    /**
+     * @param list<string>|string $frases
+     * @param array<string,mixed> $fig 0.6.4: {arquivo: {nome, base64} | null, remover: bool, ordem: depois|antes}
+     * @return array<string,mixed>
+     */
+    public function criarNova(string $titulo, string $texto, array|string $frases, string $grupos, array $fig = []): array
     {
         [$tit, $t, $fs, $ns, $g] = $this->validarNova($titulo, $texto, $frases, $grupos);
-        $chave = (string) $this->emTransacao(function (PDO $pdo) use ($tit, $t, $fs, $ns, $g) {
+        $f = $this->lerFigurinha($fig);
+        $chave = (string) $this->emTransacao(function (PDO $pdo) use ($tit, $t, $fs, $ns, $g, $f) {
             $pdo->exec('LOCK TABLE ixc.mensagens IN SHARE ROW EXCLUSIVE MODE');   // número da chave sem corrida
             $n = (int) $pdo->query("SELECT coalesce(max(substr(chave, 6)::int), 0) + 1 FROM ixc.mensagens WHERE chave ~ '^resp\\.[0-9]+$'")->fetchColumn();
             $chave = 'resp.' . $n;
@@ -532,28 +537,89 @@ final class Editor
                            VALUES (?, ?, ?, ?, '03', ?, ?, NULL, '{}', true, true, ?::text[], ?::text[], ?, ?, now(), now(), ?)")
                 ->execute([$chave, self::GRUPO_NOVAS, -$n, $tit, $fs[0], $t, self::pgArr($fs), self::pgArr($ns), $g, $this->quem, $this->quem]);
             $this->hist($chave, null, '(criada) ' . $t);
+            $this->gravarFigurinha($pdo, $chave, $f);
             return $chave;
         });
         return $this->mensagem($chave);
     }
 
-    /** @param list<string>|string $frases @return array<string,mixed> */
-    public function editarNova(string $chave, string $titulo, string $texto, array|string $frases, string $grupos): array
+    /**
+     * @param list<string>|string $frases
+     * @param array<string,mixed> $fig 0.6.4: como em criarNova; sem a chave 'ordem' a ordem atual fica
+     * @return array<string,mixed>
+     */
+    public function editarNova(string $chave, string $titulo, string $texto, array|string $frases, string $grupos, array $fig = []): array
     {
         $m = $this->mensagem($chave);
         if (!$m['nova']) {
             throw new ErroDeUso('Só as mensagens criadas no painel mudam de nome e de frases.');
         }
         [$tit, $t, $fs, $ns, $g] = $this->validarNova($titulo, $texto, $frases, $grupos, $chave);
-        $this->emTransacao(function (PDO $pdo) use ($m, $chave, $tit, $t, $fs, $ns, $g) {
+        $f = $this->lerFigurinha($fig);
+        $this->emTransacao(function (PDO $pdo) use ($m, $chave, $tit, $t, $fs, $ns, $g, $f) {
             $pdo->prepare('UPDATE ixc.mensagens SET titulo = ?, exemplo = ?, texto_padrao = ?, frases = ?::text[], frases_norm = ?::text[], grupos = ?,
                                                     atualizado = now(), atualizado_por = ? WHERE chave = ? AND criada_painel')
                 ->execute([$tit, $fs[0], $t, self::pgArr($fs), self::pgArr($ns), $g, $this->quem, $chave]);
             if ($t !== $m['texto_padrao']) {
                 $this->hist($chave, $m['texto_padrao'], $t);
             }
+            $this->gravarFigurinha($pdo, $chave, $f, $m['figurinha'] ?? null);
         });
         return $this->mensagem($chave);
+    }
+
+    // ---------------------------------------------------------------- 0.6.4: figurinha da mensagem nova
+
+    /**
+     * Confere o pedido da tela antes de abrir a transação (a conversão é a parte lenta).
+     * @param array<string,mixed> $fig @return array{novo:?array{0:string,1:string}, remover:bool, ordem:?string}
+     */
+    private function lerFigurinha(array $fig): array
+    {
+        $novo = !empty($fig['arquivo']) ? Figurinha::ler($fig['arquivo']) : null;
+        $r = ['novo' => $novo, 'remover' => $novo === null && !empty($fig['remover']),
+            'ordem' => array_key_exists('ordem', $fig) ? Figurinha::ordem($fig['ordem']) : null];
+        if (($r['novo'] !== null || $r['remover']) && !$this->bot->temFigurinhas()) {
+            throw new ErroDeUso('Falta atualizar o banco do bot para usar figurinha: rode de novo o painelbot/sql/01-mensagens-perguntas.sql desta versão.');
+        }
+        return $r;
+    }
+
+    /**
+     * Inclui, troca, remove ou muda a ordem. Registra no histórico da mensagem.
+     * @param array{novo:?array{0:string,1:string}, remover:bool, ordem:?string} $f @param ?array<string,mixed> $atual
+     */
+    private function gravarFigurinha(PDO $pdo, string $chave, array $f, ?array $atual = null): void
+    {
+        $txtOrdem = fn(string $o) => $o === 'antes' ? 'antes do texto' : 'depois do texto';
+        if ($f['novo'] !== null) {
+            $ordem = $f['ordem'] ?? ($atual['ordem'] ?? Figurinha::ORDENS[0]);
+            $h = fopen('php://memory', 'r+');
+            fwrite($h, $f['novo'][0]);
+            rewind($h);
+            $st = $pdo->prepare('INSERT INTO ixc.mensagens_figurinha (chave, ordem, webp, nome_original, atualizado, atualizado_por)
+                                 VALUES (?, ?, ?, ?, now(), ?)
+                                 ON CONFLICT (chave) DO UPDATE SET ordem = EXCLUDED.ordem, webp = EXCLUDED.webp, nome_original = EXCLUDED.nome_original,
+                                                                   atualizado = now(), atualizado_por = EXCLUDED.atualizado_por');
+            $st->bindValue(1, $chave);
+            $st->bindValue(2, $ordem);
+            $st->bindValue(3, $h, PDO::PARAM_LOB);
+            $st->bindValue(4, $f['novo'][1]);
+            $st->bindValue(5, $this->quem);
+            $st->execute();
+            fclose($h);
+            $this->hist($chave, $atual ? '(figurinha ' . $atual['nome'] . ')' : null,
+                '(figurinha ' . ($atual ? 'trocada' : 'incluída') . ': ' . $f['novo'][1] . ', ' . $txtOrdem($ordem) . ')');
+        } elseif ($f['remover']) {
+            if ($atual) {
+                $pdo->prepare('DELETE FROM ixc.mensagens_figurinha WHERE chave = ?')->execute([$chave]);
+                $this->hist($chave, '(figurinha ' . $atual['nome'] . ')', '(figurinha removida)');
+            }
+        } elseif ($atual && $f['ordem'] !== null && $f['ordem'] !== $atual['ordem']) {
+            $pdo->prepare('UPDATE ixc.mensagens_figurinha SET ordem = ?, atualizado = now(), atualizado_por = ? WHERE chave = ?')
+                ->execute([$f['ordem'], $this->quem, $chave]);
+            $this->hist($chave, '(figurinha ' . $txtOrdem($atual['ordem']) . ')', '(figurinha ' . $txtOrdem($f['ordem']) . ')');
+        }
     }
 
     /** Só as criadas no painel. As do bot: desativar (ou restaurar o texto). */

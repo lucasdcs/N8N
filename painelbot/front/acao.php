@@ -22,6 +22,8 @@
  *   mensagem_ligar       {chave, ativo}        Mensagens > Editar   (qualquer mensagem; desativada = trecho vazio no bot)
  *   mensagem_nova        {titulo, texto, frases, grupos}         Mensagens > Editar   (resposta no grupo, chave resp.N)
  *   mensagem_editar_nova {chave, titulo, texto, frases, grupos}  Mensagens > Editar   (só as criadas no painel)
+ * 0.6.4 — as duas acima aceitam figurinha {arquivo: {nome, base64} | null, remover, ordem: depois|antes} (PNG/JPG/WebP,
+ *         convertida aqui para WebP 512x512; o WF 03 do whatsapp-ixc 0.6.13 envia antes ou depois do texto)
  *   mensagem_excluir     {chave}               Mensagens > Excluir  (só as criadas no painel)
  * 0.4.1 — variáveis das mensagens novas ({nome} = valor fixo; aba Variáveis, direitos de Mensagens):
  *   variavel_criar {nome, valor, descricao} · variavel_editar {nome, valor, descricao} · variavel_ligar {nome, ativo}  Mensagens > Editar
@@ -145,13 +147,14 @@ try {
     $id = (int) ($corpo['id'] ?? 0);
     $valores = is_array($corpo['valores'] ?? null) ? array_map('strval', $corpo['valores']) : [];   // 0.4.2
     $frases = is_array($corpo['frases'] ?? null) ? array_map('strval', array_values($corpo['frases'])) : (string) ($corpo['frases'] ?? '');
+    $fig = is_array($corpo['figurinha'] ?? null) ? $corpo['figurinha'] : [];   // 0.6.4
     $r = match ($acao) {
         'mensagem_salvar'     => ['mensagem' => $ed->salvarMensagem((string) ($corpo['chave'] ?? ''), (string) ($corpo['texto'] ?? ''))],
         'mensagem_restaurar'  => ['mensagem' => $ed->restaurarMensagem((string) ($corpo['chave'] ?? ''))],
         'mensagem_historico'  => ['historico' => $ed->historico((string) ($corpo['chave'] ?? ''))],
         'mensagem_ligar'      => ['mensagem' => $ed->ligarMensagem((string) ($corpo['chave'] ?? ''), !empty($corpo['ativo']))],
-        'mensagem_nova'       => ['mensagem' => $ed->criarNova((string) ($corpo['titulo'] ?? ''), (string) ($corpo['texto'] ?? ''), $frases, (string) ($corpo['grupos'] ?? 'todos'))],
-        'mensagem_editar_nova' => ['mensagem' => $ed->editarNova((string) ($corpo['chave'] ?? ''), (string) ($corpo['titulo'] ?? ''), (string) ($corpo['texto'] ?? ''), $frases, (string) ($corpo['grupos'] ?? 'todos'))],
+        'mensagem_nova'       => ['mensagem' => $ed->criarNova((string) ($corpo['titulo'] ?? ''), (string) ($corpo['texto'] ?? ''), $frases, (string) ($corpo['grupos'] ?? 'todos'), $fig)],
+        'mensagem_editar_nova' => ['mensagem' => $ed->editarNova((string) ($corpo['chave'] ?? ''), (string) ($corpo['titulo'] ?? ''), (string) ($corpo['texto'] ?? ''), $frases, (string) ($corpo['grupos'] ?? 'todos'), $fig)],
         'variavel_criar'      => ['variavel' => $ed->criarVariavel((string) ($corpo['nome'] ?? ''), (string) ($corpo['valor'] ?? ''), (string) ($corpo['descricao'] ?? ''), (string) ($corpo['tipo'] ?? 'fixo'), $valores)],
         'variavel_editar'     => ['variavel' => $ed->editarVariavel((string) ($corpo['nome'] ?? ''), (string) ($corpo['valor'] ?? ''), (string) ($corpo['descricao'] ?? ''), (string) ($corpo['tipo'] ?? 'fixo'), $valores)],
         'varbot_editar'       => ['variavel' => $ed->editarVariavelBot((string) ($corpo['nome'] ?? ''), (string) ($corpo['descricao'] ?? ''), (string) ($corpo['exemplo'] ?? ''))],

@@ -4,6 +4,7 @@
  * JSON do Painel do Bot (GET, só leitura no Postgres `ixc`):
  *   ?acao=tudo   dados das seções que o perfil vê (seção sem Visualizar não vem)
  *   ?acao=envios&pag=1&por=25   0.6.2: uma página do histórico de envios (seção "Últimos envios")
+ *   ?acao=figurinha&chave=resp.N   0.6.4: a figurinha (image/webp) de uma mensagem nova, para a prévia (seção Mensagens)
  */
 
 use GlpiPlugin\Painelbot\Bot;
@@ -30,6 +31,21 @@ try {
             $json(['ok' => false, 'erro' => 'Sem acesso aos últimos envios.'], 403);
         }
         $json((new Bot())->envios((int) ($_GET['pag'] ?? 1), (int) ($_GET['por'] ?? 0)));
+    }
+    if ($acao === 'figurinha') {   // 0.6.4
+        if (!in_array('mensagens', $secoes, true)) {
+            $json(['ok' => false, 'erro' => 'Sem acesso às mensagens.'], 403);
+        }
+        $webp = (new Bot())->figurinhaWebp((string) ($_GET['chave'] ?? ''));
+        if ($webp === null) {
+            $json(['ok' => false, 'erro' => 'Mensagem sem figurinha.'], 404);
+        }
+        header('Content-Type: image/webp');
+        header('Content-Length: ' . strlen($webp));
+        header('Cache-Control: private, max-age=86400');   // o endereço leva &v=<hash>: imagem nova = endereço novo
+        header('X-Content-Type-Options: nosniff');
+        echo $webp;
+        exit;
     }
     if ($acao !== 'tudo') {
         $json(['ok' => false, 'erro' => 'Ação desconhecida.'], 400);

@@ -381,6 +381,7 @@
       var t = el('div', 'pbot-msg-t', m.titulo);
       if (m.personalizada) t.appendChild(el('span', 'pbot-tag pers', 'personalizada'));
       if (m.ativo === false) { t.appendChild(el('span', 'pbot-tag off', 'desativada')); it.classList.add('off'); }
+      if (m.figurinha) { var tg = el('span', 'pbot-tag fig'); tg.appendChild(el('i', 'ti ti-sticker')); tg.title = 'com figurinha (' + (m.figurinha.ordem === 'antes' ? 'antes' : 'depois') + ' do texto)'; t.appendChild(tg); }   // 0.6.4
       it.appendChild(t);
       it.appendChild(el('div', 'pbot-msg-s', textoAtual(m).split('\n')[0]));
       it.addEventListener('click', function () { if (m.chave !== msgSel && !descartar()) return; msgSel = m.chave; msgLista(); });
@@ -904,7 +905,15 @@
       return ks.some(function (k) { return V[k] === ''; }) ? out.replace(/[\s—·:-]+$/u, '') : out;   // igual ao M() do bot
     }).filter(function (l) { return l !== null; }).join('\n');
   }
-  function preVisualizacaoNova(frases, texto) {
+  /** 0.6.4: endereço da figurinha gravada (prévia); v muda quando a imagem muda. */
+  function urlFigurinha(m) {
+    return API + (API.indexOf('?') >= 0 ? '&' : '?') + 'acao=figurinha&chave=' + encodeURIComponent(m.chave) + '&v=' + encodeURIComponent(m.figurinha ? m.figurinha.v : '');
+  }
+  function bolhaFigurinha(src) {
+    var b = el('div', 'pbot-wa-fig'); var im = el('img'); im.src = src; im.alt = 'figurinha'; b.appendChild(im);
+    b.appendChild(el('div', 'pbot-wa-hora', '10:24')); return b;
+  }
+  function preVisualizacaoNova(frases, texto, fig) {
     var wa = el('div', 'pbot-wa');
     var perg = (linhasFrases(frases)[0] || 'frase que aciona').replace(/\{[^}]*\}/, 'jockey');
     var q = el('div', 'pbot-wa-q'); q.appendChild(el('small', null, 'Fulano (N1)')); q.appendChild(el('span', null, perg)); wa.appendChild(q);
@@ -915,7 +924,9 @@
     var exSh = (arr(dados.shoppings_lista).filter(function (x) { return /jockey/i.test(x.nome); })[0] || arr(dados.shoppings_lista)[0] || { nome: 'Jockey Plaza' }).nome;
     html += esc(preencherNova(texto || '…', temSh ? exSh : undefined)).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|[\s(])_([^_\n]+)_/g, '$1<i>$2</i>').replace(/~([^~\n]+)~/g, '<s>$1</s>');
     bolha.innerHTML = html.replace(/\n/g, '<br>') + '<div class="pbot-wa-hora">10:24</div>';   // texto escapado em esc()/whats()
+    if (fig && fig.src && fig.ordem === 'antes') wa.appendChild(bolhaFigurinha(fig.src));   // 0.6.4
     wa.appendChild(bolha);
+    if (fig && fig.src && fig.ordem !== 'antes') wa.appendChild(bolhaFigurinha(fig.src));
     if (temSh) wa.appendChild(el('div', 'pbot-pq-nota', 'Exemplo com "jockey". Sem shopping reconhecido na pergunta, o bot responde uma vez para cada shopping.'));
     return wa;
   }
@@ -970,8 +981,66 @@
     };
     esq.appendChild(vBox); desenharVars();
     esq.appendChild(el('div', 'pbot-ed-fmt', 'WhatsApp: *negrito* · _itálico_ · ~riscado~ · emojis · quebra de linha = Enter · telefone (dd) nnnnn-nnnn vira @'));
-    var chk = el('div', 'pbot-ed-chk'); esq.appendChild(chk);
     var ret = el('div', 'pbot-retorno'); ret.id = 'pbot-ret-texto';
+    var mudou = function () {};   // definida no fim (a figurinha chama ao trocar o arquivo)
+    // 0.6.4: figurinha (uma por mensagem; PNG/JPG/WebP, o servidor converte para WebP 512x512)
+    var figAtual = m && m.figurinha ? m.figurinha : null;
+    var figSt = { arquivo: null, local: null, remover: false };
+    var figTab = !(dados.mensagens && dados.mensagens.figurinhas === false), figPhp = !(dados.mensagens && dados.mensagens.figurinha_suportada === false);
+    var iOrd = el('select', 'form-select pbot-fig-ordem'); iOrd.disabled = !editar;
+    [['depois', 'Depois do texto'], ['antes', 'Antes do texto']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; if ((figAtual ? figAtual.ordem : 'depois') === o[0]) op.selected = true; iOrd.appendChild(op); });
+    var figImg = el('div', 'pbot-fig-img'), figInfo = el('div', 'pbot-fig-info'), ordLin = el('div', 'pbot-fig-ordlin');
+    var figIn = null, figRm = null;
+    var figTem = function () { return !!(figSt.arquivo || (figAtual && !figSt.remover)); };
+    var figPrev = function () { var src = figSt.local || (figAtual && !figSt.remover ? urlFigurinha(m) : null); return src ? { src: src, ordem: iOrd.value } : null; };
+    var figDesenhar = function () {
+      figImg.textContent = '';
+      var p = figPrev();
+      if (p) { var im = el('img'); im.src = p.src; im.alt = 'figurinha'; figImg.appendChild(im); } else figImg.appendChild(el('i', 'ti ti-sticker'));
+      figInfo.textContent = figSt.arquivo ? 'Nova: ' + figSt.arquivo.nome + ' (vira figurinha 512×512 ao salvar)'
+        : figAtual && figSt.remover ? 'A figurinha será removida ao salvar.'
+        : figAtual ? (figAtual.nome || 'figurinha') + ' · ' + Math.max(1, Math.round(figAtual.bytes / 1024)) + ' KB' + (figAtual.atualizado ? ' · ' + figAtual.atualizado + (figAtual.atualizado_por ? ' por ' + figAtual.atualizado_por : '') : '')
+        : 'Sem figurinha.';
+      ordLin.hidden = !figTem();
+    };
+    if (figTab || figAtual) {
+      esq.appendChild(el('label', 'pbot-rot', 'Figurinha (opcional)'));
+      var figBox = el('div', 'pbot-fig'), figLado = el('div', 'pbot-fig-lado');
+      figBox.appendChild(figImg);
+      figLado.appendChild(figInfo);
+      if (editar && figTab && figPhp) {
+        figIn = el('input', 'form-control'); figIn.type = 'file'; figIn.accept = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
+        figIn.addEventListener('change', function () {
+          var f = figIn.files && figIn.files[0]; figSt.arquivo = null; figSt.local = null;
+          if (!f) { mudou(); return; }
+          if (!/\.(png|jpe?g|webp)$/i.test(f.name) && !/^image\/(png|jpeg|webp)$/.test(f.type || '')) { figIn.value = ''; aviso(ret, false, 'Use uma imagem PNG, JPG ou WebP.'); mudou(); return; }
+          if (f.size > 5242880) { figIn.value = ''; aviso(ret, false, 'A imagem tem ' + (f.size / 1048576).toFixed(1).replace('.', ',') + ' MB; o limite é 5 MB.'); mudou(); return; }
+          var fr = new FileReader();
+          fr.onload = function () {
+            var u = String(fr.result), i = u.indexOf(',');
+            figSt.arquivo = { nome: f.name, base64: u.slice(i + 1) }; figSt.local = u; figSt.remover = false;
+            if (figRm) figRm.querySelector('input').checked = false;
+            aviso(ret, true, ''); mudou();
+          };
+          fr.readAsDataURL(f);
+        });
+        figLado.appendChild(figIn);
+        if (figAtual) {
+          figRm = el('label', 'pbot-multi-it'); var rc = el('input'); rc.type = 'checkbox';
+          rc.addEventListener('change', function () { figSt.remover = rc.checked; if (rc.checked) { figIn.value = ''; figSt.arquivo = null; figSt.local = null; } mudou(); });
+          figRm.appendChild(rc); figRm.appendChild(document.createTextNode(' Remover a figurinha')); figLado.appendChild(figRm);
+        }
+      }
+      ordLin.appendChild(el('span', null, 'Enviar ')); ordLin.appendChild(iOrd); figLado.appendChild(ordLin);
+      figBox.appendChild(figLado);
+      esq.appendChild(figBox);
+      esq.appendChild(el('div', 'pbot-pq-nota', !figTab ? 'Para anexar figurinha, rode no banco do bot o painelbot/sql/01-mensagens-perguntas.sql desta versão.'
+        : !figPhp ? 'O PHP deste servidor está sem suporte a WebP (php-gd): não dá para anexar figurinha.'
+        : 'PNG, JPG ou WebP parado, até 5 MB. O painel converte para figurinha do WhatsApp (512×512, fundo transparente). Ela vai numa mensagem separada, antes ou depois do texto (whatsapp-ixc 0.6.13).'));
+      iOrd.addEventListener('change', function () { mudou(); });
+    } else if (editar) esq.appendChild(el('div', 'pbot-pq-nota', 'Para anexar figurinha, rode no banco do bot o painelbot/sql/01-mensagens-perguntas.sql desta versão.'));
+    figDesenhar();
+    var chk = el('div', 'pbot-ed-chk'); esq.appendChild(chk);
     var bSalvar = null;
     if (editar) {
       var bts = el('div', 'pbot-ed-bts');
@@ -1004,11 +1073,12 @@
         bSalvar.disabled = true;
         var corpo = { titulo: iNome.value, texto: iTx.value, frases: linhasFrases(iFr.value), grupos: iGr.value };
         if (m) corpo.chave = m.chave;
+        if (figTab) corpo.figurinha = { arquivo: figSt.arquivo, remover: figSt.remover, ordem: iOrd.value };   // 0.6.4
         post(m ? 'mensagem_editar_nova' : 'mensagem_nova', corpo).then(function (j) {
           if (!j.ok) { aviso(ret, false, j.erro); bSalvar.disabled = false; return; }
           if (m) trocarMensagem(j.mensagem); else dados.mensagens.itens.unshift(j.mensagem);
           sujo = false; msgSel = j.mensagem.chave; if (!m) msgFiltro = 'todas'; msgLista();
-          aviso($('pbot-ret-texto'), true, m ? 'Mensagem salva.' : 'Mensagem criada. Ela responde no WhatsApp com o whatsapp-ixc 0.5.0.');
+          aviso($('pbot-ret-texto'), true, (m ? 'Mensagem salva.' : 'Mensagem criada. Ela responde no WhatsApp com o whatsapp-ixc 0.5.0.') + (j.mensagem.figurinha ? ' A figurinha sai com o whatsapp-ixc 0.6.13.' : ''));
         });
       });
     } else if (m && pode('mensagens', 'ver')) {
@@ -1038,14 +1108,15 @@
     esq.appendChild(teste);
     esq.appendChild(el('div', 'pbot-pq-nota', 'Tem prioridade sobre as respostas de escala e de setor. Vale no WhatsApp com o whatsapp-ixc 0.5.0.'));
     dir.appendChild(el('label', 'pbot-rot', 'Pré-visualização'));
-    var pv = preVisualizacaoNova(iFr.value, iTx.value);
+    var pv = preVisualizacaoNova(iFr.value, iTx.value, figPrev());
     dir.appendChild(pv);
     if (m && m.ativo === false) dir.classList.add('pbot-pv-off');
     cols.appendChild(esq); cols.appendChild(dir);
     ed.appendChild(cols);
     var mudou = function () {
-      var orig = m ? [m.titulo, arr(m.frases).join('\n'), m.grupos, m.texto_padrao] : ['', '', 'todos', ''];
-      var agora = [iNome.value.trim(), linhasFrases(iFr.value).join('\n'), iGr.value, iTx.value.replace(/\s+$/, '')];
+      var orig = m ? [m.titulo, arr(m.frases).join('\n'), m.grupos, m.texto_padrao, '|' + (figAtual ? figAtual.ordem : '')] : ['', '', 'todos', '', '|'];
+      var agora = [iNome.value.trim(), linhasFrases(iFr.value).join('\n'), iGr.value, iTx.value.replace(/\s+$/, ''),
+        (figSt.arquivo ? 'nova' : figAtual && figSt.remover ? 'remover' : '') + '|' + (figTem() ? iOrd.value : '')];   // 0.6.4
       sujo = agora.some(function (v, i) { return v !== orig[i]; }) && (m !== null || agora[0] + agora[1] + agora[3] !== '');
       var c = iFr.value.trim() ? conferirNova(iFr.value, m ? m.chave : '') : {};
       var temSh = linhasFrases(iFr.value).some(function (f2) { return /\{[^}]*\}/.test(f2); });
@@ -1058,7 +1129,8 @@
       chk.textContent = c.erro || falta || c.aviso || '';
       chk.className = 'pbot-ed-chk' + (c.erro || falta ? ' erro' : c.aviso ? ' aviso' : '');
       if (bSalvar) bSalvar.disabled = !sujo || !!(c.erro || falta);
-      var novo = preVisualizacaoNova(iFr.value, iTx.value); pv.replaceWith(novo); pv = novo;
+      figDesenhar();   // 0.6.4
+      var novo = preVisualizacaoNova(iFr.value, iTx.value, figPrev()); pv.replaceWith(novo); pv = novo;
       testar();
     };
     [iNome, iFr, iTx].forEach(function (x) { x.addEventListener('input', mudou); });

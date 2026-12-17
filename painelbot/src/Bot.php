@@ -235,7 +235,56 @@ final class Bot
         // 0.4.1: as variáveis (var.<nome>) moram na mesma tabela, mas têm aba própria
         $rows = array_map([self::class, 'linhaMensagem'], $this->q(self::SQL_MENSAGEM . " WHERE chave NOT LIKE 'var.%' AND chave NOT LIKE 'vsys.%' ORDER BY ordem, chave"));
         $c = $this->q("SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'ixc' AND table_name = 'mensagens' AND column_name = 'criada_painel'");
-        return ['instalado' => true, 'itens' => $rows, 'colunas040' => ((int) ($c[0]['n'] ?? 0)) > 0];
+        return ['instalado' => true, 'itens' => $this->comFigurinhas($rows), 'colunas040' => ((int) ($c[0]['n'] ?? 0)) > 0,
+            'figurinhas' => $this->temFigurinhas(), 'figurinha_suportada' => Figurinha::suportado()];   // 0.6.4
+    }
+
+    private ?bool $temFig = null;
+
+    /** 0.6.4: a tabela ixc.mensagens_figurinha existe (sql/01 da 0.6.4 rodou)? */
+    public function temFigurinhas(): bool
+    {
+        return $this->temFig ??= (bool) $this->q("SELECT to_regclass('ixc.mensagens_figurinha') IS NOT NULL AS t")[0]['t'];
+    }
+
+    /**
+     * 0.6.4: acrescenta 'figurinha' (null ou {ordem, bytes, nome, atualizado, atualizado_por, v}) às mensagens novas.
+     * v muda quando a imagem muda (endereço da prévia sem cache velho). @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    public function comFigurinhas(array $rows): array
+    {
+        $fig = [];
+        if ($this->temFigurinhas()) {
+            foreach ($this->q("SELECT chave, ordem, octet_length(webp) AS bytes, coalesce(nome_original, '') AS nome,
+                                      to_char(atualizado, 'DD/MM/YYYY HH24:MI') AS atualizado, coalesce(atualizado_por, '') AS atualizado_por,
+                                      left(md5(webp), 12) AS v
+                                 FROM ixc.mensagens_figurinha") as $f) {
+                $f['bytes'] = (int) $f['bytes'];
+                $fig[(string) $f['chave']] = $f;
+                unset($fig[(string) $f['chave']]['chave']);
+            }
+        }
+        foreach ($rows as &$r) {
+            $r['figurinha'] = !empty($r['nova']) ? ($fig[(string) $r['chave']] ?? null) : null;
+        }
+        unset($r);
+        return $rows;
+    }
+
+    /** 0.6.4: bytes da figurinha (WebP) de uma mensagem nova, para a prévia da tela. */
+    public function figurinhaWebp(string $chave): ?string
+    {
+        if (!$this->temFigurinhas()) {
+            return null;
+        }
+        $st = $this->pdo()->prepare('SELECT webp FROM ixc.mensagens_figurinha WHERE chave = ?');
+        $st->execute([$chave]);
+        $v = $st->fetchColumn();
+        if (is_resource($v)) {
+            $v = stream_get_contents($v);
+        }
+        return is_string($v) && $v !== '' ? $v : null;
     }
 
     /**

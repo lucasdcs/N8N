@@ -322,3 +322,18 @@ html.pbot-escuro .page-body .pbot[data-tema-ativo="escuro"] { padding: 4px 2px; 
 .pbot-para-sim { color: var(--pbot-aviso); font-size: 12px; }
 /* 0.6.3: contatos do item do FAC */
 .pbot-contato-nome { flex: 1 1 0; min-width: 0; font-size: 13px; }
+
+/* 0.6.4: figurinha da mensagem nova */
+.pbot-tag.fig { background: var(--pbot-acento-fundo, #e0f2fe); color: var(--pbot-acento, #0369a1); margin-left: 6px; }
+.pbot-fig { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 4px; }
+.pbot-fig-img { width: 96px; height: 96px; flex: 0 0 96px; border: 1px dashed var(--pbot-borda); border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  background: repeating-conic-gradient(rgba(127,127,127,.12) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.pbot-fig-img img { max-width: 92px; max-height: 92px; object-fit: contain; }
+.pbot-fig-img .ti { font-size: 32px; opacity: .4; }
+.pbot-fig-lado { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.pbot-fig-info { font-size: 12px; color: var(--pbot-texto-3); overflow-wrap: anywhere; }
+.pbot-fig-ordlin { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.pbot-fig-ordlin .form-select { width: auto; }
+.pbot-wa-fig { margin: 6px 0 6px 24px; width: max-content; }
+.pbot-wa-fig img { width: 120px; height: 120px; object-fit: contain; display: block; }
+.pbot-wa-fig .pbot-wa-hora { text-align: right; }

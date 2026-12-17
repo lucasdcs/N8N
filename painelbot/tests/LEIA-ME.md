@@ -18,12 +18,16 @@ Postgres de teste (socket/porta em `PGH`/`PGP`, padrão `/tmp/pg` e `5499`), usu
 | `tela-contatos.js` | 0.6.3: escolha de formato e contatos na janela do item, no jsdom |
 | `teste-envios.php` | 0.6.2: `Bot::envios` (3 meses, paginação, destino por número/grupo, marcados) |
 | `tela-paginas.js` | 0.6.2: paginação (Variáveis, FAC, Últimos envios), variáveis recolhíveis e coluna "Enviado para" |
+| `teste-figurinha.php` | 0.6.4: `Figurinha` (PNG/JPG/WebP → WebP 512x512 até 100 KB, transparência, animada/GIF/arquivo errado recusados) e a figurinha da mensagem nova no `Editor`/`Bot` (incluir, ordem, trocar, remover, histórico, excluir a mensagem, a consulta do WF 03, banco sem a tabela) |
+| `tela-figurinha.js` | 0.6.4: campo Figurinha no jsdom (escolher, ordem na prévia, gravar, miniatura pelo `dados.php` real, mudar ordem, remover, só Visualizar, servidor recusa sem Editar, banco sem a tabela) |
 | `tela-mensagens.js` | `public/js/painel.js` no jsdom, gravando pelo `front/acao.php` real (GLPI simulado em `glpi-simulado.php`, servido por `servidor-teste.php`) |
 
 ```
 tests/reset-banco.sh && php tests/teste-envios.php
 tests/reset-banco-fac.sh && NODE_PATH=... node tests/tela-paginas.js              # com o servidor 8765 no ar
 tests/reset-banco.sh && php tests/teste-mensagens.php
+tests/reset-banco.sh && php tests/teste-figurinha.php
+NODE_PATH=... node tests/tela-figurinha.js            # com o servidor 8765 no ar (recria o banco sozinho)
 php -S 127.0.0.1:8765 tests/servidor-teste.php &   # outro terminal
 node tests/tela-mensagens.js                        # precisa do jsdom (npm i jsdom@24 numa pasta fora do plugin, NODE_PATH)
 tests/reset-banco.sh && php tests/teste-operacao.php

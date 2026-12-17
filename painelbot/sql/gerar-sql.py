@@ -10,7 +10,7 @@ def norm(s):
     s = unicodedata.normalize('NFD', s.lower()); s = ''.join(c for c in s if unicodedata.category(c) != 'Mn')
     return re.sub(r'\s+', ' ', re.sub(r'[^a-z0-9 ]', ' ', s)).strip()
 L = []
-L.append("""-- Painel do Bot 0.5.2 — tabelas de MENSAGENS, PERGUNTAS, APELIDOS, AUDITORIA e ALERTAS do painel (schema ixc, Postgres do whatsapp-ixc).
+L.append("""-- Painel do Bot 0.6.4 — tabelas de MENSAGENS, PERGUNTAS, APELIDOS, AUDITORIA, ALERTAS e FIGURINHAS do painel (schema ixc, Postgres do whatsapp-ixc).
 -- Rodar como o dono do banco (usuário ixc). Idempotente: pode rodar de novo; NÃO sobrescreve textos já editados.
 --   docker exec -i n8n-compose-postgres-ixc-1 psql -U ixc -d ixc -v ON_ERROR_STOP=1 < 01-mensagens-perguntas.sql
 -- O whatsapp-ixc 0.3.0 em diante lê estas tabelas (texto editado, perguntas, apelidos; 0.5.0: mensagens desativadas e novas). Rodar ANTES de importar os workflows.
@@ -216,6 +216,22 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- 0.6.4: FIGURINHA da mensagem nova (resp.N): no maximo uma por mensagem, ja convertida pelo painel em WebP 512x512.
+-- O WF 03 (whatsapp-ixc 0.6.13) manda a figurinha antes ou depois do texto (ordem). Excluir a mensagem apaga a figurinha.
+CREATE TABLE IF NOT EXISTS ixc.mensagens_figurinha (
+  chave          text PRIMARY KEY REFERENCES ixc.mensagens(chave) ON UPDATE CASCADE ON DELETE CASCADE,
+  ordem          text NOT NULL DEFAULT 'depois' CHECK (ordem IN ('antes', 'depois')),
+  webp           bytea NOT NULL CHECK (octet_length(webp) BETWEEN 12 AND 524288),
+  nome_original  text,                             -- nome do arquivo que foi enviado (so para a tela)
+  atualizado     timestamptz NOT NULL DEFAULT now(),
+  atualizado_por text
+);
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'painel_glpi') THEN
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ixc.mensagens_figurinha TO painel_glpi;
+  END IF;
+END $$;
+
 COMMIT;
 
 -- conferência
@@ -224,6 +240,7 @@ SELECT alvo, count(*) AS perguntas, count(*) FILTER (WHERE NOT padrao) AS criada
 SELECT count(*) AS apelidos, count(*) FILTER (WHERE NOT padrao) AS criados_no_painel FROM ixc.apelidos;
 SELECT count(*) AS alteracoes_auditadas FROM ixc.painel_auditoria;
 SELECT situacao, count(*) AS alertas, count(*) FILTER (WHERE padrao) AS padrao FROM ixc.alertas GROUP BY situacao ORDER BY situacao;
+SELECT count(*) AS figurinhas, coalesce(max(octet_length(webp)), 0) AS maior_bytes FROM ixc.mensagens_figurinha;
 """)
 open(sys.argv[2], 'w').write('\n'.join(L))
 print(len(cat), 'mensagens', len(vistos), 'perguntas')

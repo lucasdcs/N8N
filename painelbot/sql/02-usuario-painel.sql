@@ -1,4 +1,4 @@
--- Painel do Bot 0.6.1 — usuário do Postgres do bot (schema ixc) usado pelo GLPI.
+-- Painel do Bot 0.6.4 — usuário do Postgres do bot (schema ixc) usado pelo GLPI.
 -- Lê o schema (SEM a coluna ixc.empresas.auth, tokens do IXC). Grava: texto das mensagens (+ histórico), perguntas,
 -- apelidos, desde a 0.3.0 os cadastros (shoppings, escala base, técnicos, contatos de setor) e, desde a 0.4.0,
 -- mensagens novas (resp.N) e ligar/desligar qualquer mensagem; desde a 0.5.0 o VALOR dos parâmetros e os dados das bases
@@ -6,6 +6,7 @@
 -- desde a 0.5.2 os alertas (ixc.alertas: criar, editar, pausar, excluir os criados no painel) e lê a sombra do motor novo.
 -- desde a 0.6.0 o FAC (itens com PDF, números liberados; lê o log) — só se o whatsapp-ixc 03_fac.sql já rodou;
 -- desde a 0.6.1 os menus numerados do FAC — só se o whatsapp-ixc 04_fac_menus.sql já rodou.
+-- desde a 0.6.4 a figurinha das mensagens novas (ixc.mensagens_figurinha, criada pelo 01 desta versão).
 -- Não altera eventos, escala do dia (planilha) nem o texto padrão das mensagens do bot
 -- (o painel só grava texto_padrao nas mensagens criadas nele, resp.N). Não cria nem apaga parâmetros; cria bases (0.5.1, inativas) mas não apaga.
 -- Rodar como o dono do banco (usuário ixc), DEPOIS do 01-mensagens-perguntas.sql, trocando a senha (pode ser a mesma):
@@ -53,6 +54,8 @@ GRANT USAGE ON SEQUENCE ixc.painel_auditoria_id_seq TO painel_glpi;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ixc.alertas TO painel_glpi;
 GRANT USAGE ON SEQUENCE ixc.alertas_id_seq TO painel_glpi;
 GRANT SELECT ON ixc.alertas_sombra TO painel_glpi;
+-- 0.6.4: figurinha das mensagens novas (resp.N). O 01 desta versão cria a tabela e já dá esta permissão.
+GRANT SELECT, INSERT, UPDATE, DELETE ON ixc.mensagens_figurinha TO painel_glpi;
 
 -- 0.6.0: FAC (tabelas criadas pelo whatsapp-ixc 03_fac.sql). Se ainda não existem, rode este arquivo de novo depois dele.
 DO $$ BEGIN
@@ -68,7 +71,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- conferência: t | t | t | f | t | t | f | t | t | t | f | (FAC) t | f | (menus) t
+-- conferência: t | t | t | f | t | t | f | t | t | t | f | (FAC) t | f | (menus) t | (figurinha) t
 SELECT has_table_privilege('painel_glpi', 'ixc.mensagens', 'SELECT') AS le_mensagens,
        has_column_privilege('painel_glpi', 'ixc.mensagens', 'texto', 'UPDATE') AS edita_texto,
        has_table_privilege('painel_glpi', 'ixc.mensagens', 'INSERT') AS cria_mensagem,          -- 0.4.0 (resp.N)
@@ -82,4 +85,5 @@ SELECT has_table_privilege('painel_glpi', 'ixc.mensagens', 'SELECT') AS le_mensa
        has_table_privilege('painel_glpi', 'ixc.alertas_sombra', 'INSERT') AS grava_sombra,              -- sempre f
        coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_artigos'), 'UPDATE'), false) AS edita_fac,   -- 0.6.0 (t se o FAC existe)
        coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_log'), 'INSERT'), false) AS grava_log_fac,     -- sempre f
-       coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_opcoes'), 'DELETE'), false) AS edita_menus;     -- 0.6.1 (t se os menus existem)
+       coalesce(has_table_privilege('painel_glpi', to_regclass('ixc.fac_opcoes'), 'DELETE'), false) AS edita_menus,     -- 0.6.1 (t se os menus existem)
+       has_table_privilege('painel_glpi', 'ixc.mensagens_figurinha', 'INSERT') AS grava_figurinha;                     -- 0.6.4

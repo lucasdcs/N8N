@@ -10,6 +10,8 @@ no valor dos parâmetros, nos dados das bases (o token só se troca, nunca se l�
 
 ## O que tem
 
+**0.6.4** — **figurinha na mensagem nova** (Mensagens > resposta automática no grupo): anexe uma imagem PNG, JPG ou WebP parada (até 5 MB) e escolha se vai **antes ou depois do texto**. O painel converte para figurinha do WhatsApp (WebP 512×512, fundo transparente, até 100 KB; precisa do `php-gd` com WebP, padrão no Debian), mostra a miniatura e a prévia na ordem certa, troca e remove; uma figurinha por mensagem, e excluir a mensagem apaga a figurinha. Fica em `ixc.mensagens_figurinha` (nova no `sql/01`; rodar de novo o `sql/01` basta, ele já dá a permissão ao `painel_glpi`). Quem envia é o WF 03 do whatsapp-ixc 0.6.13; antes dele, a resposta sai só com o texto. Sem a tabela, a tela avisa e o resto funciona como antes. Testes: `tests/teste-figurinha.php` 44, `tests/tela-figurinha.js` 37.
+
 **0.6.3** — **contatos no item do FAC**: escolha pessoa por pessoa entre os contatos de setor e o formato (**cartão**, um só; ou **texto**, um ou mais). Excluir um contato tira-o dos itens. Precisa do `banco/06_fac_contatos.sql` do whatsapp-ixc 0.6.12; sem ele, a aba funciona como antes.
 
 **0.6.2** — **Variáveis recolhidas** (clicar na linha expande); **paginação** com "por página" (10/25/50/100) em Variáveis, nas quatro listas do FAC e em Últimos envios; "Últimos envios" mostra os **últimos 3 meses** com a coluna **Enviado para** (número e nome, ou grupo e quem foi marcado). "Últimas respostas do FAC" passa de 60 para até 500 (3 meses). Não mexe no banco.
@@ -60,8 +62,8 @@ Na instalação só os perfis com Configuração > Atualizar (Super-Admin) receb
 
 ## Banco do bot (`sql/`)
 
-1. `01-mensagens-perguntas.sql` — cria `ixc.mensagens`, `ixc.mensagens_hist`, `ixc.perguntas`, `ixc.apelidos`, (0.5.0) `ixc.painel_auditoria` e (0.5.2) `ixc.alertas` + `ixc.alertas_sombra` (idempotente; não sobrescreve texto nem alerta editado).
-2. `02-usuario-painel.sql` — cria/atualiza o usuário `painel_glpi` (leitura sem `empresas.auth`; grava em mensagens, perguntas, apelidos e, desde a 0.3.0, em `locais`, `escala_base`, `tecnicos` e `contatos_setor`; desde a 0.5.0 no `valor` de `parametros`, nas colunas editáveis de `empresas` — inclusive gravar `auth`, sem ler — e na auditoria; desde a 0.5.2 nos alertas (lê a sombra, não grava); desde a 0.6.0 nos itens e números liberados do FAC (lê o log, não grava); nunca cria/apaga parâmetros e bases, nem mexe em eventos e no último evento lido). Rodar com `-v senha="'...'"` (rodar de novo a cada versão que mude permissões).
+1. `01-mensagens-perguntas.sql` — cria `ixc.mensagens`, `ixc.mensagens_hist`, `ixc.perguntas`, `ixc.apelidos`, (0.5.0) `ixc.painel_auditoria`, (0.5.2) `ixc.alertas` + `ixc.alertas_sombra` e (0.6.4) `ixc.mensagens_figurinha` (idempotente; não sobrescreve texto nem alerta editado).
+2. `02-usuario-painel.sql` — cria/atualiza o usuário `painel_glpi` (leitura sem `empresas.auth`; grava em mensagens, perguntas, apelidos e, desde a 0.3.0, em `locais`, `escala_base`, `tecnicos` e `contatos_setor`; desde a 0.5.0 no `valor` de `parametros`, nas colunas editáveis de `empresas` — inclusive gravar `auth`, sem ler — e na auditoria; desde a 0.5.2 nos alertas (lê a sombra, não grava); desde a 0.6.0 nos itens e números liberados do FAC (lê o log, não grava); desde a 0.6.4 na figurinha das mensagens novas; nunca cria/apaga parâmetros e bases, nem mexe em eventos e no último evento lido). Rodar com `-v senha="'...'"` (rodar de novo a cada versão que mude permissões).
 
 `catalogo-mensagens.json` é a fonte do 01; regere com `python3 sql/gerar-sql.py sql/catalogo-mensagens.json sql/01-mensagens-perguntas.sql`.
 
