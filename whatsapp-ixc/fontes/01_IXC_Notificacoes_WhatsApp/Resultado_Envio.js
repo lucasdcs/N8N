@@ -65,6 +65,6 @@ return items.map((it, i) => {
   const ok = !!r && !r.error && !!(r.id || (r.key && r.key.id) || r._data);
   const pinfo = $('Anexar Planta').itemMatching(i).json.planta_info;
   const erro = ok ? pinfo : String((r.error && (r.error.message || r.error)) || r.message || JSON.stringify(r)).slice(0, 300);
-  return { json: { sql: `INSERT INTO ixc.eventos (empresa, tipo, id_chamado, protocolo, evento, grupo, mentioned, texto, status, motivo, tentativas, ultima_tentativa) VALUES (${sqlLit(d.empresa)}, 'notificacao', ${sqlLit(d.id_chamado)}, ${sqlLit(d.protocolo)}, ${sqlLit(d.evento)}, ${sqlLit(d.grupo_jid)}, ${sqlArr(d.mentioned)}, ${sqlLit(d.texto)}, ${ok ? "'ok'" : "'falha'"}, ${sqlLit(erro)}, 1, now())` } };
+  return { json: { sql: `INSERT INTO ixc.eventos (empresa, tipo, id_chamado, protocolo, evento, grupo, mentioned, texto, status, motivo, tentativas, ultima_tentativa) VALUES (${sqlLit(d.empresa)}, ${sqlLit(d.tipo || 'notificacao')}, ${sqlLit(d.id_chamado)}, ${sqlLit(d.protocolo)}, ${sqlLit(d.evento)}, ${sqlLit(d.grupo_jid)}, ${sqlArr(d.mentioned)}, ${sqlLit(d.texto)}, ${ok ? "'ok'" : "'falha'"}, ${sqlLit(erro)}, 1, now())` } };
 });
 

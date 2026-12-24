@@ -101,6 +101,9 @@ function numeroLoja(c, cli) {
 
 const items = $input.all();
 const out = [];
+// 0.6.15: copia de cada aviso no grupo de gestao (aviso_grupo_gestao vazio = desligado)
+const GJ_ = (() => { let c = $('Carregar Config').first().json.cfg; if (typeof c === 'string') c = JSON.parse(c);
+  const g = String(((c || {}).param || {}).aviso_grupo_gestao || '').trim(); return g ? (g.includes('@') ? g : g + '@g.us') : ''; })();
 // Planta da loja (servico planta-loja no CT100): Ativacao/Vistoria ABERTA (1a notificacao) ou TRANSFERIDA, com numero de loja (regra de 02/10/2026; assumido/re-alerta nao).
 // Busca SO pelo numero; numero nao achado/repetido = sai sem imagem. Desligar: parametro planta_ativo='nao' (regra de 29/09/2026)
 const C0 = carregarConfig();
@@ -141,7 +144,9 @@ for (let i = 0; i < items.length; i++) {
     }
   }
   if (OFF_) texto = texto.split('\n').filter(l => l.trim()).join('\n');  // 0.5.0: trecho desativado nao deixa linha em branco
-  out.push({ pairedItem: { item: i }, json: { empresa: d.empresa, id_chamado: d.id_chamado, protocolo: d.chamado.protocolo, evento: d.evento, texto, grupo_jid: d.grupo_jid, mentioned: marcar, planta } });
+  if (!d.so_gestao) out.push({ pairedItem: { item: i }, json: { empresa: d.empresa, id_chamado: d.id_chamado, protocolo: d.chamado.protocolo, evento: d.evento, texto, grupo_jid: d.grupo_jid, mentioned: marcar, planta } });
+  if (GJ_) out.push({ pairedItem: { item: i }, json: { tipo: 'notificacao_gestao', empresa: d.empresa, id_chamado: d.id_chamado, protocolo: d.chamado.protocolo, evento: d.evento,
+    texto: (d.so_gestao ? '' : '📤 Para: *' + (d.tecnico_nome || (String(d.evento) === 'INFRA' ? 'responsável pela infra' : d.nome) || 'técnico') + '*\n') + texto, grupo_jid: GJ_, mentioned: [], planta: null } });  // 0.6.15
 }
 return out;
 

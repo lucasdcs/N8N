@@ -122,6 +122,9 @@ const ESCALA_HOJE = CFGRAW.escala_hoje || [];
 const C = carregarConfig();
 // 0.6.0 (24/11/2026): avisos so no particular do tecnico atribuido; nada em grupo. aviso_privado = 'nao' volta aos grupos.
 const PRIVADO_ = String(C.param.aviso_privado || 'sim').trim().toLowerCase() !== 'nao';
+// 0.6.15: copia de cada aviso no grupo de gestao (aviso_grupo_gestao); 'sem tecnico' so na gestao se aviso_gestao_semtec = sim
+const GESTAO_ = String(C.param.aviso_grupo_gestao || '').trim() !== '';
+const GESTAO_SEMTEC_ = GESTAO_ && String(C.param.aviso_gestao_semtec || 'nao').trim().toLowerCase() === 'sim';
 const agoraMs = paraData(agoraBRT());
 const items = $input.all();
 const porChamado = new Map();
@@ -239,13 +242,14 @@ for (const e of porChamado.values()) {
   if (chave && MSG_OFF_[chave] === null) { out.push({ pairedItem: { item: e.i }, json: Object.assign(base, { ignorado: true, motivo: 'aviso desativado no Painel do Bot (' + chave + ')' }) }); continue; }
   // 0.6.0: so particular: tecnico atribuido (aberto/transferido) ou responsavel pela infra (infra_fone). Assumido, sem tecnico,
   // dono do numero, fora do cadastro ou sem telefone = nao sai (fica como ignorado)
+  let tecNome_ = null, soGestao_ = false;  // 0.6.15
   if (PRIVADO_) {
     const pidP = (ev === 'INFRA' || ev === 'SEMTEC') ? null : (tecEvento || tecChamado);
     const tP = pidP ? C.tec[emp + ':' + pidP] : null;
     const foneP = tP ? String(tP.fone || '').replace(/\D/g, '') : '';
     let motivoP = null;
     const foneI = String(C.param.infra_fone || '').replace(/\D/g, '');
-    if (ev === 'SEMTEC') motivoP = 'sem técnico atribuído (avisos só no particular do técnico)';
+    if (ev === 'SEMTEC') { if (GESTAO_SEMTEC_) soGestao_ = true; else motivoP = 'sem técnico atribuído (avisos só no particular do técnico)'; }
     else if (ev === 'INFRA') { if (foneI.length < 12) motivoP = 'pedido de infra: infra_fone não cadastrado'; }
     else if (label === 'Chamado assumido') motivoP = 'chamado assumido (não notifica)';
     else if (!pidP) motivoP = 'sem técnico atribuído (avisos só no particular do técnico)';
@@ -253,24 +257,30 @@ for (const e of porChamado.values()) {
     else if (!tP) motivoP = 'pessoa fora do cadastro de técnicos (' + nomePessoa(C, emp, pidP) + ')';
     else if (foneP.length < 12) motivoP = 'técnico sem telefone cadastrado (' + tP.nome + ')';
     if (motivoP) { out.push({ pairedItem: { item: e.i }, json: Object.assign(base, { ignorado: true, motivo: motivoP }) }); continue; }
-    rota = ev === 'INFRA' ? { grupo: foneI + '@c.us', marcar: [], nome: null, shopping: loc ? loc.nome : 'Local não identificado' }
+    tecNome_ = ev === 'INFRA' ? 'responsável pela infra' : (tP ? tP.nome : null);
+    rota = soGestao_ ? { grupo: null, marcar: [], nome: null, shopping: loc ? loc.nome : 'Local não identificado' }
+      : ev === 'INFRA' ? { grupo: foneI + '@c.us', marcar: [], nome: null, shopping: loc ? loc.nome : 'Local não identificado' }
       : { grupo: foneP + '@c.us', marcar: [], nome: null, shopping: loc ? loc.nome : null };
-    semTec = false; folga = null; folgaV = null;
+    semTec = soGestao_; folga = null; folgaV = null;
   }
   out.push({ pairedItem: { item: e.i }, json: Object.assign(base, {
-    ignorado: false, chamado, cliente, mensagem: (e.novo && e.textoAbertura) || msg.mensagem || '', grupo_jid: rota.grupo, marcar: rota.marcar,
+    ignorado: false, ...(GESTAO_ ? { so_gestao: soGestao_, tecnico_nome: tecNome_ } : {}), chamado, cliente, mensagem: (e.novo && e.textoAbertura) || msg.mensagem || '', grupo_jid: rota.grupo, marcar: rota.marcar,
     nome: rota.nome || null, shopping: rota.shopping, sem_tecnico: semTec, evento_emoji: emoji, evento_label: label, folga, evento_chave: chave, tempo, folga_v: folgaV,
     primeira: !!(e.novo || (ev === 'SEMTEC' && !msg.realerta)), // 1a notificacao do chamado (planta da loja, regra de 29/09/2026)
   }) });
 }
 // 0.6.1: no maximo aviso_max_rodada avisos por rodada (anti-bloqueio); o excedente fica registrado como ignorado
 const MAXR_ = C.param.aviso_max_rodada === undefined || C.param.aviso_max_rodada === '' ? 10 : +C.param.aviso_max_rodada;
-let envR_ = 0;
+// 0.6.15: com o grupo de gestao, tambem no maximo envio_max_rodada mensagens (particular + copia = 2; so gestao = 1)
+const MAXM_ = C.param.envio_max_rodada === undefined || C.param.envio_max_rodada === '' ? 16 : +C.param.envio_max_rodada;
+let envR_ = 0, envM_ = 0;
 for (const o of out) {
   if (o.json.ignorado) continue;
-  if (++envR_ > MAXR_) {
+  const porAviso_ = !o.json.so_gestao && ++envR_ > MAXR_;
+  const porMsg_ = GESTAO_ && (envM_ += o.json.so_gestao ? 1 : 2) > MAXM_;
+  if (porAviso_ || porMsg_) {
     const j = o.json;
-    o.json = { empresa: j.empresa, id_chamado: j.id_chamado, protocolo: j.protocolo, evento: j.evento, ignorado: true, motivo: 'limite de ' + MAXR_ + ' avisos por rodada (anti-bloqueio)' };
+    o.json = { empresa: j.empresa, id_chamado: j.id_chamado, protocolo: j.protocolo, evento: j.evento, ignorado: true, motivo: porAviso_ ? 'limite de ' + MAXR_ + ' avisos por rodada (anti-bloqueio)' : 'limite de ' + MAXM_ + ' mensagens por rodada (anti-bloqueio)' };
   }
 }
 return out;

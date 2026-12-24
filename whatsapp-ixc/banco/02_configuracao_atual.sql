@@ -416,6 +416,9 @@ INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('infra_fone', '55__
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('aviso_max_idade_min', '60', 'WF 01 (0.6.1): evento de O.S. de outro dia ou mais velho que N minutos nao avisa (0 = so a regra do dia)');
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('aviso_max_rodada', '10', 'WF 01 (0.6.1): no maximo N avisos por rodada de 3 min (anti-bloqueio)');
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('reenvio_max_rodada', '5', 'WF 01 (0.6.1): no maximo N reenvios de falha por rodada');
+INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('aviso_grupo_gestao', '', 'WF 01 (0.6.15): <id>@g.us do grupo que recebe copia de cada aviso de chamado; vazio = desligado');
+INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('aviso_gestao_semtec', 'nao', 'WF 01 (0.6.15): sim = chamado sem tecnico vai so para o grupo de gestao');
+INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('envio_max_rodada', '16', 'WF 01 (0.6.15): maximo de mensagens por rodada com o grupo de gestao (particular + copia = 2)');
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('envio', 'NENHUM', 'Modo dos workflows 01/02: NENHUM (so avanca o estado, nao manda), SIMULAR (manda tudo para envio_teste_para) ou REAL');
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('envio_teste_para', '55__TELEFONE__', 'Numero que recebe as mensagens no modo SIMULAR');
 INSERT INTO ixc.parametros (chave, valor, descricao) VALUES ('escala_ler_porto_belo', 'sim', 'WF 04: sim = Porto Belo/Tijucas vem da planilha ESCALAS (escala do dia); nao = tecnico fixo pela escala_base');
