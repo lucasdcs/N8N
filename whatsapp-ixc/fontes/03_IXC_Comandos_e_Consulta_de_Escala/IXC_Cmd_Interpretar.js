@@ -161,7 +161,9 @@ function tecDoDia(loc, nome) {
 }
 function quemNoDia(loc, iso) {
   const b = EB[loc.empresa + ':' + loc.id_condominio] || {};
-  if (b.tipo === '12x36' || b.tipo === 'escala') {
+  // 0.6.17: escala (equipe) = so a equipe do shopping, nunca a planilha ESCALAS (antes seguia a planilha como o 12x36)
+  if (b.tipo === 'escala') return b.tecnicos ? b.tecnicos.replace(/;/g, ' /') : M('escala.sem_tecnico', 'sem técnico cadastrado');
+  if (b.tipo === '12x36') {
     const ns = ED.filter(d => d.empresa === loc.empresa && d.id_condominio === loc.id_condominio && String(d.data).slice(0, 10) === iso).map(d => d.tecnico);
     if (ns.length) return ns.map(n => { const t = tecDoDia(loc, n); return t ? t.nome + (t.fone ? ' ' + fmtFone(t.fone) : '') : n + ' ' + foneDe(n, loc, b); }).join(' / ').trim();  // 0.4.1
     return b.tecnicos ? b.tecnicos.replace(/;/g, ' /') : M('escala.sem_escala_dia', '_(escala do dia não encontrada na planilha)_');  // sem escala do dia -> equipe da escala base

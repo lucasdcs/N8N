@@ -158,7 +158,9 @@ function tecDoDia(loc, nome) {
 }
 function quemNoDia(loc, iso) {
   const b = EB[loc.empresa + ':' + loc.id_condominio] || {};
-  if (b.tipo === '12x36' || b.tipo === 'escala') {
+  // 0.6.17: escala (equipe) = so a equipe do shopping, nunca a planilha ESCALAS (antes seguia a planilha como o 12x36)
+  if (b.tipo === 'escala') return b.tecnicos ? b.tecnicos.replace(/;/g, ' /') : M('escala.sem_tecnico', 'sem técnico cadastrado');
+  if (b.tipo === '12x36') {
     const ns = ED.filter(d => d.empresa === loc.empresa && d.id_condominio === loc.id_condominio && String(d.data).slice(0, 10) === iso).map(d => d.tecnico);
     if (ns.length) return ns.map(n => { const t = tecDoDia(loc, n); return t ? t.nome + (t.fone ? ' ' + fmtFone(t.fone) : '') : n + ' ' + foneDe(n, loc, b); }).join(' / ').trim();  // 0.4.1
     return b.tecnicos ? b.tecnicos.replace(/;/g, ' /') : M('escala.sem_escala_dia', '_(escala do dia não encontrada na planilha)_');  // sem escala do dia -> equipe da escala base
@@ -312,7 +314,9 @@ if (P0.setores && P0.setores.length) {
   const sem = c => { const g = []; for (const d of ORD) { const h = c[d] || null, u = g[g.length - 1]; if (u && u.h === h) u.f = d; else g.push({ i: d, f: d, h }); }
     return g.filter(x => x.h).map(x => DIAS_TXT[x.i] + (x.f !== x.i ? '–' + DIAS_TXT[x.f] : '') + ' ' + fH(x.h)).join(' · '); };
   // ESCALA 12x36 NO SETOR (04/10): contato com c.escala ('4B:199') segue a escala do shopping (__NOME__/__NOME__ = 12x36 Palladium Curitiba)
-  const plantao = (c, iso) => ED.some(d => d.empresa + ':' + d.id_condominio === c.escala && String(d.data).slice(0, 10) === iso && norm(d.tecnico).split(' ')[0] === norm(c.nome).split(' ')[0]);
+  // 0.6.17: escala de shopping "escala (equipe)": de plantao = 1o nome na equipe do shopping (o horario do dia vem de hEsc)
+  const naEquipe = c => String((EB[c.escala] || {}).tecnicos || '').split(';').some(x => norm(x).split(' ')[0] === norm(c.nome).split(' ')[0]);
+  const plantao = (c, iso) => (EB[c.escala] || {}).tipo === 'escala' ? naEquipe(c) : ED.some(d => d.empresa + ':' + d.id_condominio === c.escala && String(d.data).slice(0, 10) === iso && norm(d.tecnico).split(' ')[0] === norm(c.nome).split(' ')[0]);
   const hEsc = (c, iso) => ((EB[c.escala] || {})[diaSem(iso)]) || null;
   const nomeEsc = c => { const l = LOC.find(l => l.empresa + ':' + l.id_condominio === c.escala); return l ? l.nome : c.escala; };
   const agora = c => {
