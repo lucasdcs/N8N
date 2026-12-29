@@ -10,6 +10,8 @@ no valor dos parâmetros, nos dados das bases (o token só se troca, nunca se l�
 
 ## O que tem
 
+**0.6.5** — **escala (equipe) passa a valer**: no shopping com tipo "escala (equipe)", "Responde hoje" mostra a equipe cadastrada e não a planilha ESCALAS (antes seguia a planilha como o 12x36). A coluna "amanhã" fica só para os 12x36. O bot só responde igual com o WF 03 e o WF 01 do whatsapp-ixc 0.6.17. Sem mudança de banco. Testes: `tests/teste-escala-equipe.php`.
+
 **0.6.4** — **figurinha na mensagem nova** (Mensagens > resposta automática no grupo): anexe uma imagem PNG, JPG ou WebP parada (até 5 MB) e escolha se vai **antes ou depois do texto**. O painel converte para figurinha do WhatsApp (WebP 512×512, fundo transparente, até 100 KB; precisa do `php-gd` com WebP, padrão no Debian), mostra a miniatura e a prévia na ordem certa, troca e remove; uma figurinha por mensagem, e excluir a mensagem apaga a figurinha. Fica em `ixc.mensagens_figurinha` (nova no `sql/01`; rodar de novo o `sql/01` basta, ele já dá a permissão ao `painel_glpi`). Quem envia é o WF 03 do whatsapp-ixc 0.6.13; antes dele, a resposta sai só com o texto. Sem a tabela, a tela avisa e o resto funciona como antes. Testes: `tests/teste-figurinha.php` 44, `tests/tela-figurinha.js` 37.
 
 **0.6.3** — **contatos no item do FAC**: escolha pessoa por pessoa entre os contatos de setor e o formato (**cartão**, um só; ou **texto**, um ou mais). Excluir um contato tira-o dos itens. Precisa do `banco/06_fac_contatos.sql` do whatsapp-ixc 0.6.12; sem ele, a aba funciona como antes.

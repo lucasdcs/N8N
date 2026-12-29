@@ -570,9 +570,11 @@ final class Bot
                                  array_to_string(l.marcar_sem_tec, ',') AS marcar_sem_tec,
                                  array_to_string(l.marcar_escalar, ',') AS marcar_escalar, (b.empresa IS NOT NULL) AS tem_escala,
                                  (SELECT string_agg(d.tecnico, ' / ' ORDER BY d.tecnico) FROM ixc.escala_dia d
-                                   WHERE d.empresa = l.empresa AND d.id_condominio = l.id_condominio AND d.data = current_date) AS dia_hoje,
+                                   WHERE d.empresa = l.empresa AND d.id_condominio = l.id_condominio AND d.data = current_date
+                                     AND coalesce(b.tipo, 'fixo') <> 'escala') AS dia_hoje,
                                  (SELECT string_agg(d.tecnico, ' / ' ORDER BY d.tecnico) FROM ixc.escala_dia d
-                                   WHERE d.empresa = l.empresa AND d.id_condominio = l.id_condominio AND d.data = current_date + 1) AS dia_amanha
+                                   WHERE d.empresa = l.empresa AND d.id_condominio = l.id_condominio AND d.data = current_date + 1
+                                     AND coalesce(b.tipo, 'fixo') <> 'escala') AS dia_amanha
                             FROM ixc.locais l
                             LEFT JOIN ixc.escala_base b ON b.empresa = l.empresa AND b.id_condominio = l.id_condominio
                             LEFT JOIN ixc.tecnicos t ON t.empresa = l.empresa AND t.id_func = l.tec_padrao
@@ -607,13 +609,17 @@ final class Bot
     }
 
     /**
-     * Quem o bot responde hoje — mesma ordem do nó "Escala: Montar Resposta" (WF 03):
-     * 12x36/escala: escala do dia da planilha, senão a equipe base; fixo: técnico padrão do IXC, senão a equipe base.
+     * Quem o bot responde hoje — mesma ordem do nó "Escala: Montar Resposta" (WF 03, whatsapp-ixc 0.6.17):
+     * 12x36: escala do dia da planilha, senão a equipe base; escala (equipe): só a equipe cadastrada, nunca a planilha;
+     * fixo: técnico padrão do IXC, senão a equipe base.
      * @return array{texto:string,fonte:string}
      */
     public static function quem(string $tipo, string $diaHoje, string $tecNome, string $equipe): array
     {
-        if ($tipo === '12x36' || $tipo === 'escala') {
+        if ($tipo === 'escala') {  // 0.6.5: antes seguia a planilha como o 12x36
+            return ['texto' => $equipe !== '' ? str_replace(';', ' /', $equipe) : '—', 'fonte' => $equipe !== '' ? 'equipe (escala do painel)' : 'sem equipe cadastrada'];
+        }
+        if ($tipo === '12x36') {
             if ($diaHoje !== '') {
                 return ['texto' => $diaHoje, 'fonte' => 'planilha (escala do dia)'];
             }

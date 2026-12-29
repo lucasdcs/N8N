@@ -199,7 +199,7 @@
       lista.map(function (s) {
         var quem = bloco(el('b', null, s.quem.texto), el('small', 'pbot-sub', s.quem.fonte + (s.tec_fone ? ' · ' + fone(s.tec_fone) : '')));
         var tipo = pill(s.tipo, s.tipo === '12x36' ? '#9333ea' : s.tipo === 'escala' ? '#0891b2' : '#64748b');
-        var amanha = s.tipo === 'fixo' ? '' : (s.dia_amanha || '—');
+        var amanha = s.tipo === '12x36' ? (s.dia_amanha || '—') : '';  // 0.6.5: escala (equipe) não usa a planilha
         var hHoje = s.horarios[dados.dia_hoje];
         var atende = hHoje ? pill(hHoje.replace(/-/g, '–'), '#16a34a') : pill('não atende', '#64748b');
         var linha = [s.empresa, s.nome, tipo, quem, amanha, atende, horariosTxt(s.horarios), s.obs];
@@ -1543,7 +1543,7 @@
       { k: 'tec_padrao', rot: 'Técnico padrão', tipo: 'select', opcoes: opTecnicosDa, depende: 'empresa', dica: 'Quem o bot responde nos shoppings fixos.' },
       { k: 'tipo', rot: 'Tipo de escala', tipo: 'select', opcoes: [['fixo', 'fixo (técnico padrão)'], ['12x36', '12x36 (planilha ESCALAS)'], ['escala', 'escala (equipe)']] },
       { k: 'horarios', rot: 'Horário de atendimento (vazio = não atende)', tipo: 'horarios', largo: true },
-      { k: 'equipe', rot: 'Equipe (12x36 / escala)', tipo: 'text', largo: true, dica: 'Usada quando a planilha não tem o dia. Ex.: Fulano (41) 99999-0000; Beltrano (41) 98888-0000' },
+      { k: 'equipe', rot: 'Equipe (12x36 / escala)', tipo: 'text', largo: true, dica: 'Escala (equipe): é quem o bot responde, sem olhar a planilha. 12x36: usada quando a planilha não tem o dia. Ex.: Fulano (41) 99999-0000; Beltrano (41) 98888-0000' },
       { k: 'marcar_sem_tec', rot: 'Marcar quando o chamado está sem técnico', tipo: 'multi', opcoes: opPessoas, largo: true },
       { k: 'marcar_escalar', rot: 'Marcar também quando escala (reaviso escalado)', tipo: 'multi', opcoes: opPessoas, largo: true },
       { k: 'apelidos', rot: 'Apelidos (como perguntam no grupo)', tipo: 'lista', largo: true,
